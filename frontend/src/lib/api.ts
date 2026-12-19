@@ -1,21 +1,213 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+import type {
+  ApiErrorResponse,
+  ApiSuccessResponse,
+  PageDetail,
+  PageSummary,
+  PaginationMeta,
+  User,
+  UserRole,
+} from '../types/api';
 
-export interface HealthResponse {
-  success: boolean;
-  data: {
-    status: string;
-    service: string;
-    environment: string;
-    database: 'connected' | 'disconnected' | 'unconfigured';
-    uptimeSeconds: number;
-    timestamp: string;
-  };
-}
+export const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:4000/api';
 
-export async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch(`${API_BASE_URL}/health`);
-  if (!res.ok) {
-    throw new Error(`Health check failed with status ${res.status}`);
+const TOKEN_STORAGE_KEY = 'block_pages_jwt';
+
+export class ApiError extends Error {
+  public readonly status: number;
+  public readonly code: string;
+  public readonly details?: Record<string, string[] | unknown>;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: Record<string, string[] | unknown>
+  ) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    Object.setPrototypeOf(this, ApiError.prototype);
   }
-  return res.json();
 }
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setStoredToken(token: string | null) {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown;
+  auth?: boolean;
+}
+
+async function apiRequest<T, M = undefined>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<ApiSuccessResponse<T, M>> {
+  const { method = 'GET', body, auth = true } = options;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (auth) {
+    const token = getStoredToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'Unable to connect to the server. Please try again.');
+  }
+
+  let payload: ApiSuccessResponse<T, M> | ApiErrorResponse | null = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const errBody = payload && !payload.success ? payload.error : null;
+    const apiErr = new ApiError(
+      response.status,
+      errBody?.code ?? 'REQUEST_FAILED',
+      errBody?.message ?? `Request failed with status ${response.status}`,
+      errBody?.details
+    );
+
+    if (response.status === 401 && auth && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
+
+    throw apiErr;
+  }
+
+  if (!payload || !payload.success) {
+    throw new ApiError(response.status, 'INVALID_RESPONSE', 'Unexpected response format.');
+  }
+
+  return payload;
+}
+
+export const authApi = {
+  register(input: { username: string; email: string; password: string }) {
+    return apiRequest<User>('/auth/register', { method: 'POST', body: input, auth: false });
+  },
+  login(input: { email: string; password: string }) {
+    return apiRequest<{ token: string; user: User }>('/auth/login', {
+      method: 'POST',
+      body: input,
+      auth: false,
+    });
+  },
+  me() {
+    return apiRequest<User>('/auth/me');
+  },
+};
+
+export const adminUsersApi = {
+  list(params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    isActive?: 'true' | 'false' | '';
+    role?: UserRole | '';
+  }) {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.isActive) qs.set('isActive', params.isActive);
+    if (params.role) qs.set('role', params.role);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<User[], PaginationMeta>(`/admin/users${suffix}`);
+  },
+  getById(id: string) {
+    return apiRequest<User>(`/admin/users/${id}`);
+  },
+  setActive(id: string, isActive: boolean) {
+    return apiRequest<User>(`/admin/users/${id}/activate`, {
+      method: 'PATCH',
+      body: { isActive },
+    });
+  },
+  update(
+    id: string,
+    input: { username?: string; email?: string; role?: UserRole; isActive?: boolean }
+  ) {
+    return apiRequest<User>(`/admin/users/${id}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  remove(id: string) {
+    return apiRequest<{ id: string; deletedAt: string }>(`/admin/users/${id}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+export const pagesApi = {
+  list(params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    scope?: 'all' | 'owned' | 'shared';
+  }) {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.scope) qs.set('scope', params.scope);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<PageSummary[], PaginationMeta>(`/pages${suffix}`);
+  },
+  create(title: string) {
+    return apiRequest<PageSummary>('/pages', {
+      method: 'POST',
+      body: { title },
+    });
+  },
+  getById(id: string) {
+    return apiRequest<PageDetail>(`/pages/${id}`);
+  },
+  update(id: string, input: { title?: string; isPublished?: boolean }) {
+    return apiRequest<PageSummary>(`/pages/${id}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  remove(id: string) {
+    return apiRequest<{ id: string; deleted: boolean }>(`/pages/${id}`, {
+      method: 'DELETE',
+    });
+  },
+};
