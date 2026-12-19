@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Block Pages API',
     version: '1.0.0',
     description:
-      'REST API for Block Pages (Phase 1–3: Health, Auth, Admin Users, Page Management, Sharing & Public Pages).',
+      'REST API for Block Pages (Phase 1–4A: Health, Auth, Admin Users, Pages, Sharing, Public Pages & Block CRUD/Ordering).',
   },
   servers: [{ url: '/api', description: 'API Base Path' }],
   components: {
@@ -420,6 +420,83 @@ export const openApiSpec = {
         responses: {
           '200': { description: 'Published page with sanitized ordered block tree' },
           '404': { description: 'Published page not found or unpublished' },
+        },
+      },
+    },
+    '/pages/{pageId}/blocks': {
+      post: {
+        tags: ['Blocks'],
+        summary: 'Create a block in a page (top, bottom, afterBlockId, beforeBlockId, or inside a toggle)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'pageId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['type', 'data'],
+                properties: {
+                  type: { type: 'string', enum: ['HEADING', 'TEXT', 'POST', 'IMAGE', 'CHECKLIST', 'TOGGLE'] },
+                  data: { type: 'object', description: 'Type-specific block payload validated per PDF rules' },
+                  parentId: { type: 'string', format: 'uuid', nullable: true },
+                  position: { type: 'string', enum: ['top', 'bottom'], default: 'bottom' },
+                  afterBlockId: { type: 'string', format: 'uuid', nullable: true },
+                  beforeBlockId: { type: 'string', format: 'uuid', nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Block created' },
+          '400': { description: 'Validation error, invalid parent, cross-page parent, or max toggle depth (3) exceeded' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (EDITOR/OWNER/SUPER_ADMIN required)' },
+          '404': { description: 'Page or parent block not found' },
+        },
+      },
+    },
+    '/blocks/{id}': {
+      get: {
+        tags: ['Blocks'],
+        summary: 'Read a single active block by ID (VIEWER+ / SUPER_ADMIN)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Block details' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Block not found' },
+        },
+      },
+      patch: {
+        tags: ['Blocks'],
+        summary: 'Update block content data (EDITOR+ / SUPER_ADMIN; supports optional version optimistic lock)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['data'],
+                properties: {
+                  data: { type: 'object' },
+                  version: { type: 'integer', minimum: 1, description: 'Optional optimistic lock version' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Block updated with incremented version' },
+          '400': { description: 'Validation error' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Block not found' },
+          '409': { description: 'Version conflict (optimistic lock mismatch)' },
         },
       },
     },
