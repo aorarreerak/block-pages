@@ -165,20 +165,19 @@ export default function WorkspaceLayout() {
             </span>
           </button>
 
-          <button
-            type="button"
-            disabled
-            title={t('sidebar.trashTooltip')}
-            className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm text-slate-400 cursor-not-allowed"
+          <NavLink
+            to="/trash"
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-indigo-50 text-indigo-700'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`
+            }
           >
-            <span className="flex items-center gap-2.5">
-              <Trash2 className="h-4 w-4 shrink-0" />
-              <span>{t('sidebar.trash')}</span>
-            </span>
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-              {t('sidebar.phase6b')}
-            </span>
-          </button>
+            <Trash2 className="h-4 w-4 shrink-0" />
+            <span>{t('sidebar.trash')}</span>
+          </NavLink>
         </div>
 
         {/* Super Admin Section */}

@@ -12,6 +12,7 @@ import RegisterPage from './pages/RegisterPage';
 import PendingActivationPage from './pages/PendingActivationPage';
 import WorkspaceHomePage from './pages/WorkspaceHomePage';
 import PageWorkspacePage from './pages/PageWorkspacePage';
+import TrashPage from './pages/TrashPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
               <Route element={<WorkspaceLayout />}>
                 <Route path="/" element={<WorkspaceHomePage />} />
                 <Route path="/pages/:id" element={<PageWorkspacePage />} />
+                <Route path="/trash" element={<TrashPage />} />
 
                 {/* Super Admin Only Routes */}
                 <Route element={<SuperAdminRoute />}>

@@ -12,20 +12,57 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../contexts/ToastContext';
 import { translateApiError } from '../i18n/errorTranslator';
-import { ApiError, pagesApi } from '../lib/api';
+import { ApiError, blocksApi, pagesApi } from '../lib/api';
 import {
   canDeletePage,
   canEditPage,
   formatLocalizedDate,
   getRoleBadgeTone,
 } from '../lib/permissions';
-import type { PageDetail } from '../types/api';
+import type { BlockTreeNode, BlockType, PageDetail } from '../types/api';
 import type { WorkspaceOutletContext } from '../components/WorkspaceLayout';
+import { BlockItem } from '../components/editor/BlockItem';
+import { BlockTypeMenu } from '../components/editor/BlockTypeMenu';
+import { ConflictModal, type ConflictState } from '../components/editor/ConflictModal';
+import { ImageUploadModal } from '../components/editor/ImageUploadModal';
+import { MoveBlockModal } from '../components/editor/MoveBlockModal';
+import { PageTrashModal } from '../components/editor/PageTrashModal';
+import { RevisionHistoryModal } from '../components/editor/RevisionHistoryModal';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { EmptyState, Skeleton } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
-import { Skeleton } from '../components/ui/EmptyState';
+
+interface PendingImageInsert {
+  parentId: string | null;
+  afterBlockId?: string | null;
+  position?: 'top' | 'bottom';
+}
+
+function defaultDataForBlockType(type: Exclude<BlockType, 'IMAGE'>): Record<string, unknown> {
+  switch (type) {
+    case 'HEADING':
+      return { level: 2, text: 'New Heading' };
+    case 'TEXT':
+      return { text: '' };
+    case 'POST':
+      return { title: 'New Post', body: '', tags: [] };
+    case 'CHECKLIST':
+      return { items: [{ text: 'First task', done: false }] };
+    case 'TOGGLE':
+      return { title: 'Toggle section', collapsed: false };
+  }
+}
+
+function findBlockById(nodes: BlockTreeNode[], id: string): BlockTreeNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const found = findBlockById(node.children, id);
+    if (found) return found;
+  }
+  return null;
+}
 
 export default function PageWorkspacePage() {
   const { t, i18n } = useTranslation();
@@ -38,36 +75,71 @@ export default function PageWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
 
+  // Page rename & delete
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameTitle, setRenameTitle] = useState('');
   const [renaming, setRenaming] = useState(false);
+  const [deletePageOpen, setDeletePageOpen] = useState(false);
+  const [deletingPage, setDeletingPage] = useState(false);
 
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  // Block editor modals & state
+  const [pendingImageInsert, setPendingImageInsert] = useState<PendingImageInsert | null>(null);
+  const [moveTarget, setMoveTarget] = useState<BlockTreeNode | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<BlockTreeNode | null>(null);
+  const [deleteBlockTarget, setDeleteBlockTarget] = useState<BlockTreeNode | null>(null);
+  const [deletingBlock, setDeletingBlock] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const [draggedBlockId, setDraggedBlockId] = useState<string | null>(null);
 
-  const loadPage = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await pagesApi.getById(id);
-      setPage(res.data);
-      setRenameTitle(res.data.title);
-    } catch (err) {
-      setError({
-        status: err instanceof ApiError ? err.status : 500,
-        message: translateApiError(err, t),
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [id, t]);
+  const loadPage = useCallback(
+    async (silent = false) => {
+      if (!id) return;
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const res = await pagesApi.getById(id);
+        setPage(res.data);
+        setRenameTitle(res.data.title);
+      } catch (err) {
+        setError({
+          status: err instanceof ApiError ? err.status : 500,
+          message: translateApiError(err, t),
+        });
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [id, t]
+  );
 
   useEffect(() => {
-    void loadPage();
+    void loadPage(false);
   }, [loadPage]);
 
-  async function handleRename(e: React.FormEvent) {
+  function handleVersionConflict(
+    err: unknown,
+    blockId: string,
+    expectedVersion: number,
+    unsavedDraft: Record<string, unknown>
+  ): boolean {
+    if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
+      const currentVersion = Number(
+        (err.details as { currentVersion?: number } | undefined)?.currentVersion ??
+          expectedVersion + 1
+      );
+      setConflict({
+        blockId,
+        expectedVersion,
+        currentVersion,
+        unsavedDraft,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  async function handleRenamePage(e: React.FormEvent) {
     e.preventDefault();
     if (!page || !renameTitle.trim()) return;
 
@@ -87,9 +159,9 @@ export default function PageWorkspacePage() {
     }
   }
 
-  async function handleDelete() {
+  async function handleDeletePage() {
     if (!page) return;
-    setDeleting(true);
+    setDeletingPage(true);
     try {
       await pagesApi.remove(page.id);
       toast('success', t('workspace.toasts.pageDeleted'));
@@ -98,13 +170,144 @@ export default function PageWorkspacePage() {
     } catch (err) {
       toast('error', t('workspace.toasts.pageDeleteFailed'), translateApiError(err, t));
     } finally {
-      setDeleting(false);
+      setDeletingPage(false);
+    }
+  }
+
+  async function handleCreateBlock(
+    type: BlockType,
+    options: { parentId: string | null; afterBlockId?: string | null; position?: 'top' | 'bottom' }
+  ) {
+    if (!page) return;
+
+    if (type === 'IMAGE') {
+      setPendingImageInsert(options);
+      return;
+    }
+
+    try {
+      await blocksApi.create(page.id, {
+        type,
+        data: defaultDataForBlockType(type),
+        parentId: options.parentId,
+        afterBlockId: options.afterBlockId,
+        position: options.position,
+      });
+      await loadPage(true);
+    } catch (err) {
+      toast('error', t('adminUsers.toasts.actionFailed'), translateApiError(err, t));
+    }
+  }
+
+  async function handleConfirmImageBlock(data: {
+    assetId: string;
+    url: string;
+    alt: string;
+    caption: string;
+  }) {
+    if (!page || !pendingImageInsert) return;
+    await blocksApi.create(page.id, {
+      type: 'IMAGE',
+      data,
+      parentId: pendingImageInsert.parentId,
+      afterBlockId: pendingImageInsert.afterBlockId,
+      position: pendingImageInsert.position,
+    });
+    await loadPage(true);
+  }
+
+  async function handleUpdateBlock(block: BlockTreeNode, nextData: Record<string, unknown>) {
+    try {
+      await blocksApi.update(block.id, {
+        data: nextData,
+        version: block.version,
+      });
+      await loadPage(true);
+    } catch (err) {
+      if (handleVersionConflict(err, block.id, block.version, nextData)) {
+        throw err;
+      }
+      toast('error', t('editor.saveFailed'), translateApiError(err, t));
+      throw err;
+    }
+  }
+
+  async function handleMoveBlockQuick(
+    block: BlockTreeNode,
+    options: {
+      targetParentId: string | null;
+      afterBlockId?: string | null;
+      beforeBlockId?: string | null;
+      position?: 'top' | 'bottom';
+    }
+  ) {
+    try {
+      await blocksApi.move(block.id, {
+        targetParentId: options.targetParentId,
+        afterBlockId: options.afterBlockId,
+        beforeBlockId: options.beforeBlockId,
+        position: options.position,
+        version: block.version,
+      });
+      await loadPage(true);
+    } catch (err) {
+      if (handleVersionConflict(err, block.id, block.version, block.data)) return;
+      toast('error', t('adminUsers.toasts.actionFailed'), translateApiError(err, t));
+    }
+  }
+
+  async function handleDropOnBlock(
+    sourceBlockId: string,
+    targetBlock: BlockTreeNode,
+    mode: 'after' | 'inside'
+  ) {
+    if (!page) return;
+    const sourceBlock = findBlockById(page.blocks, sourceBlockId);
+    if (!sourceBlock || sourceBlock.id === targetBlock.id) return;
+
+    if (mode === 'inside' && targetBlock.type === 'TOGGLE') {
+      await handleMoveBlockQuick(sourceBlock, {
+        targetParentId: targetBlock.id,
+        position: 'bottom',
+      });
+      return;
+    }
+
+    await handleMoveBlockQuick(sourceBlock, {
+      targetParentId: targetBlock.parentId,
+      afterBlockId: targetBlock.id,
+    });
+  }
+
+  async function handleConfirmDeleteBlock() {
+    if (!deleteBlockTarget) return;
+    setDeletingBlock(true);
+    try {
+      await blocksApi.remove(deleteBlockTarget.id, deleteBlockTarget.version);
+      toast('success', t('editor.deleteBlock'));
+      setDeleteBlockTarget(null);
+      await loadPage(true);
+    } catch (err) {
+      if (
+        handleVersionConflict(
+          err,
+          deleteBlockTarget.id,
+          deleteBlockTarget.version,
+          deleteBlockTarget.data
+        )
+      ) {
+        setDeleteBlockTarget(null);
+        return;
+      }
+      toast('error', t('adminUsers.toasts.deleteFailed'), translateApiError(err, t));
+    } finally {
+      setDeletingBlock(false);
     }
   }
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-3xl space-y-6">
+      <div className="mx-auto max-w-4xl space-y-6">
         <Skeleton className="h-5 w-32" />
         <Skeleton className="h-10 w-2/3" />
         <Skeleton className="h-48 w-full rounded-2xl" />
@@ -138,7 +341,7 @@ export default function PageWorkspacePage() {
   const deletable = canDeletePage(page.myRole);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6 pb-16">
       {/* Top Breadcrumb & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -151,18 +354,30 @@ export default function PageWorkspacePage() {
 
         <div className="flex flex-wrap items-center gap-2">
           {editable && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setRenameTitle(page.title);
-                setRenameOpen(true);
-              }}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              {t('pageView.rename')}
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setRenameTitle(page.title);
+                  setRenameOpen(true);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {t('pageView.rename')}
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setTrashOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {t('editor.trash.title')}
+              </Button>
+            </>
           )}
 
           <Button
@@ -181,7 +396,7 @@ export default function PageWorkspacePage() {
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => setDeleteOpen(true)}
+              onClick={() => setDeletePageOpen(true)}
               className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -191,8 +406,9 @@ export default function PageWorkspacePage() {
         </div>
       </div>
 
-      {/* Document Header */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-2xs">
+      {/* Document Surface */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-8 shadow-2xs">
+        {/* Document Metadata */}
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={roleTone}>{t(`roles.${page.myRole}`)}</Badge>
           {page.isPublished ? (
@@ -218,32 +434,131 @@ export default function PageWorkspacePage() {
           {page.title}
         </h1>
 
-        {/* Block Editor Canvas Placeholder (Phase 6B) */}
-        <div className="mt-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 sm:p-8 text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-            <Blocks className="h-5 w-5" />
+        {!editable && (
+          <p className="mt-2 text-xs font-medium text-slate-400">{t('pageView.viewerNotice')}</p>
+        )}
+
+        {/* Top Add Block Bar */}
+        {editable && (
+          <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
+            <BlockTypeMenu
+              label={t('editor.addBlockTop')}
+              onSelect={(type) => void handleCreateBlock(type, { parentId: null, position: 'top' })}
+            />
           </div>
-          <h2 className="mt-4 text-sm font-semibold text-slate-900">
-            {t('pageView.editorPlaceholderTitle')}
-          </h2>
-          <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-slate-500">
-            {t('pageView.editorPlaceholderDesc', { count: page.blocks.length })}
-          </p>
-          {!editable && (
-            <p className="mt-3 text-xs font-medium text-slate-400">
-              {t('pageView.viewerNotice')}
-            </p>
+        )}
+
+        {/* Block Tree Canvas */}
+        <div className="mt-5 space-y-3">
+          {page.blocks.length === 0 ? (
+            <EmptyState
+              icon={<Blocks className="h-5 w-5" />}
+              title={t('editor.emptyTitle')}
+              description={editable ? t('editor.emptyDesc') : t('editor.emptyViewerDesc')}
+              action={
+                editable ? (
+                  <BlockTypeMenu
+                    label={t('editor.addBlock')}
+                    onSelect={(type) =>
+                      void handleCreateBlock(type, { parentId: null, position: 'bottom' })
+                    }
+                  />
+                ) : undefined
+              }
+            />
+          ) : (
+            <>
+              {page.blocks.map((block, idx) => (
+                <BlockItem
+                  key={block.id}
+                  block={block}
+                  siblings={page.blocks}
+                  index={idx}
+                  toggleDepth={0}
+                  editable={editable}
+                  draggedBlockId={draggedBlockId}
+                  onDragStartBlock={setDraggedBlockId}
+                  onDropOnBlock={handleDropOnBlock}
+                  onCreateBlock={(type, opts) => void handleCreateBlock(type, opts)}
+                  onUpdateBlock={handleUpdateBlock}
+                  onMoveBlockQuick={handleMoveBlockQuick}
+                  onOpenMoveModal={setMoveTarget}
+                  onOpenHistoryModal={setHistoryTarget}
+                  onRequestDelete={setDeleteBlockTarget}
+                />
+              ))}
+
+              {editable && (
+                <div className="pt-2">
+                  <BlockTypeMenu
+                    label={t('editor.addBlock')}
+                    onSelect={(type) =>
+                      void handleCreateBlock(type, { parentId: null, position: 'bottom' })
+                    }
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
 
-      {/* Rename Modal */}
+      {/* Modals */}
+      <ImageUploadModal
+        open={Boolean(pendingImageInsert)}
+        pageId={page.id}
+        onClose={() => setPendingImageInsert(null)}
+        onConfirm={handleConfirmImageBlock}
+      />
+
+      <MoveBlockModal
+        block={moveTarget}
+        currentPageId={page.id}
+        onClose={() => setMoveTarget(null)}
+        onMoved={async () => {
+          toast('success', t('editor.move.movedToast'));
+          await loadPage(true);
+        }}
+        onConflict={(err) => {
+          if (moveTarget) {
+            handleVersionConflict(err, moveTarget.id, moveTarget.version, moveTarget.data);
+          }
+        }}
+      />
+
+      <RevisionHistoryModal block={historyTarget} onClose={() => setHistoryTarget(null)} />
+
+      <PageTrashModal
+        open={trashOpen}
+        pageId={page.id}
+        onClose={() => setTrashOpen(false)}
+        onRestored={() => loadPage(true)}
+      />
+
+      <ConflictModal
+        conflict={conflict}
+        onReloadLatest={() => loadPage(true)}
+        onClose={() => setConflict(null)}
+      />
+
+      {/* Delete Block Confirmation */}
+      <ConfirmDialog
+        open={Boolean(deleteBlockTarget)}
+        onClose={() => setDeleteBlockTarget(null)}
+        onConfirm={handleConfirmDeleteBlock}
+        isLoading={deletingBlock}
+        title={t('editor.deleteBlockTitle')}
+        description={t('editor.deleteBlockDesc')}
+        confirmLabel={t('editor.deleteBlockConfirm')}
+      />
+
+      {/* Rename Page Modal */}
       <Modal
         open={renameOpen}
         onClose={() => setRenameOpen(false)}
         title={t('workspace.renameModalTitle')}
       >
-        <form onSubmit={handleRename} className="space-y-4">
+        <form onSubmit={handleRenamePage} className="space-y-4">
           <div>
             <label htmlFor="page-rename" className="block text-sm font-medium text-slate-700">
               {t('workspace.pageTitleLabel')}
@@ -270,12 +585,12 @@ export default function PageWorkspacePage() {
         </form>
       </Modal>
 
-      {/* Delete Confirmation */}
+      {/* Delete Page Confirmation */}
       <ConfirmDialog
-        open={deleteOpen}
-        onClose={() => setDeleteOpen(false)}
-        onConfirm={handleDelete}
-        isLoading={deleting}
+        open={deletePageOpen}
+        onClose={() => setDeletePageOpen(false)}
+        onConfirm={handleDeletePage}
+        isLoading={deletingPage}
         title={t('workspace.deleteDialogTitle')}
         description={t('pageView.deleteDialogDesc', { title: page.title })}
         confirmLabel={t('workspace.deleteConfirm')}

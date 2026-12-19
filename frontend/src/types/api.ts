@@ -2,6 +2,7 @@ export type UserRole = 'SUPER_ADMIN' | 'GENERAL_USER';
 export type PageRole = 'EDITOR' | 'VIEWER';
 export type EffectivePageRole = 'SUPER_ADMIN' | 'OWNER' | 'EDITOR' | 'VIEWER';
 export type BlockType = 'HEADING' | 'TEXT' | 'POST' | 'IMAGE' | 'CHECKLIST' | 'TOGGLE';
+export type RevisionAction = 'CREATE' | 'UPDATE' | 'MOVE' | 'DELETE' | 'RESTORE';
 
 export interface User {
   id: string;
@@ -37,6 +38,44 @@ export interface PageSummary {
   updatedAt: string;
 }
 
+export interface HeadingBlockData {
+  level: 1 | 2 | 3;
+  text: string;
+}
+
+export interface TextBlockData {
+  text: string;
+}
+
+export interface PostBlockData {
+  title: string;
+  body: string;
+  tags: string[];
+  authorName?: string;
+  createdAt?: string;
+}
+
+export interface ImageBlockData {
+  assetId?: string;
+  url: string;
+  alt: string;
+  caption: string;
+}
+
+export interface ChecklistItem {
+  text: string;
+  done: boolean;
+}
+
+export interface ChecklistBlockData {
+  items: ChecklistItem[];
+}
+
+export interface ToggleBlockData {
+  title: string;
+  collapsed: boolean;
+}
+
 export interface BlockTreeNode {
   id: string;
   pageId: string;
@@ -50,6 +89,42 @@ export interface BlockTreeNode {
   createdAt: string;
   updatedAt: string;
   children: BlockTreeNode[];
+}
+
+export interface TrashBlock {
+  id: string;
+  pageId: string;
+  parentId: string | null;
+  type: BlockType;
+  data: Record<string, unknown>;
+  sortOrder: string;
+  version: number;
+  deletedAt: string;
+  deletedById: string | null;
+  restorableUntil: string;
+  descendantCount: number;
+}
+
+export interface BlockRevision {
+  id: string;
+  blockId: string;
+  version: number;
+  action: RevisionAction;
+  beforeData: Record<string, unknown> | null;
+  afterData: Record<string, unknown> | null;
+  editedBy: {
+    id: string;
+    username: string;
+  };
+  createdAt: string;
+}
+
+export interface UploadedImageAsset {
+  id: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
 }
 
 export interface PageDetail extends PageSummary {

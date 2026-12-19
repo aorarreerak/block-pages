@@ -1,9 +1,14 @@
 import type {
   ApiErrorResponse,
   ApiSuccessResponse,
+  BlockRevision,
+  BlockTreeNode,
+  BlockType,
   PageDetail,
   PageSummary,
   PaginationMeta,
+  TrashBlock,
+  UploadedImageAsset,
   User,
   UserRole,
 } from '../types/api';
@@ -209,5 +214,131 @@ export const pagesApi = {
     return apiRequest<{ id: string; deleted: boolean }>(`/pages/${id}`, {
       method: 'DELETE',
     });
+  },
+};
+
+export const blocksApi = {
+  create(
+    pageId: string,
+    input: {
+      type: BlockType;
+      data: Record<string, unknown>;
+      parentId?: string | null;
+      position?: 'top' | 'bottom';
+      afterBlockId?: string | null;
+      beforeBlockId?: string | null;
+    }
+  ) {
+    return apiRequest<BlockTreeNode>(`/pages/${pageId}/blocks`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  getById(id: string) {
+    return apiRequest<BlockTreeNode>(`/blocks/${id}`);
+  },
+  update(id: string, input: { data: Record<string, unknown>; version: number }) {
+    return apiRequest<BlockTreeNode>(`/blocks/${id}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  move(
+    id: string,
+    input: {
+      targetPageId?: string;
+      targetParentId?: string | null;
+      position?: 'top' | 'bottom';
+      afterBlockId?: string | null;
+      beforeBlockId?: string | null;
+      version: number;
+    }
+  ) {
+    return apiRequest<BlockTreeNode>(`/blocks/${id}/move`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  remove(id: string, version: number) {
+    return apiRequest<{
+      id: string;
+      version: number;
+      deletedAt: string;
+      restorableUntil: string;
+      deletedCount: number;
+    }>(`/blocks/${id}`, {
+      method: 'DELETE',
+      body: { version },
+    });
+  },
+  listTrash(pageId: string) {
+    return apiRequest<TrashBlock[]>(`/pages/${pageId}/blocks/trash`);
+  },
+  restore(id: string, version: number) {
+    return apiRequest<BlockTreeNode & { restoredCount: number }>(`/blocks/${id}/restore`, {
+      method: 'POST',
+      body: { version },
+    });
+  },
+  listRevisions(id: string, params: { page?: number; limit?: number } = {}) {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<BlockRevision[], PaginationMeta>(`/blocks/${id}/revisions${suffix}`);
+  },
+};
+
+export const uploadsApi = {
+  async uploadImage(pageId: string, file: File): Promise<ApiSuccessResponse<UploadedImageAsset>> {
+    const formData = new FormData();
+    formData.append('pageId', pageId);
+    formData.append('file', file);
+
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    };
+    const token = getStoredToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}/uploads/images`, {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
+    } catch {
+      throw new ApiError(0, 'NETWORK_ERROR', 'Unable to connect to the server. Please try again.');
+    }
+
+    let payload: ApiSuccessResponse<UploadedImageAsset> | ApiErrorResponse | null = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      const errBody = payload && !payload.success ? payload.error : null;
+      const apiErr = new ApiError(
+        response.status,
+        errBody?.code ?? 'UPLOAD_ERROR',
+        errBody?.message ?? `Upload failed with status ${response.status}`,
+        errBody?.details
+      );
+      if (response.status === 401 && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw apiErr;
+    }
+
+    if (!payload || !payload.success) {
+      throw new ApiError(response.status, 'INVALID_RESPONSE', 'Unexpected response format.');
+    }
+
+    return payload;
   },
 };
