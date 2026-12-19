@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Blocks,
   Globe,
   Lock,
   Pencil,
+  Radio,
   Share2,
   Trash2,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { translateApiError } from '../i18n/errorTranslator';
 import { ApiError, blocksApi, pagesApi } from '../lib/api';
@@ -19,6 +21,7 @@ import {
   formatLocalizedDate,
   getRoleBadgeTone,
 } from '../lib/permissions';
+import { subscribePageEvents } from '../lib/sse';
 import type { BlockTreeNode, BlockType, PageDetail } from '../types/api';
 import type { WorkspaceOutletContext } from '../components/WorkspaceLayout';
 import { BlockItem } from '../components/editor/BlockItem';
@@ -28,6 +31,7 @@ import { ImageUploadModal } from '../components/editor/ImageUploadModal';
 import { MoveBlockModal } from '../components/editor/MoveBlockModal';
 import { PageTrashModal } from '../components/editor/PageTrashModal';
 import { RevisionHistoryModal } from '../components/editor/RevisionHistoryModal';
+import { SharePublishModal } from '../components/editor/SharePublishModal';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
@@ -67,18 +71,24 @@ function findBlockById(nodes: BlockTreeNode[], id: string): BlockTreeNode | null
 export default function PageWorkspacePage() {
   const { t, i18n } = useTranslation();
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const { toast } = useToast();
   const { refreshSidebar } = useOutletContext<WorkspaceOutletContext>();
 
   const [page, setPage] = useState<PageDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
+  const [reloadEpoch, setReloadEpoch] = useState(0);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [highlightedBlockId, setHighlightedBlockId] = useState<string | null>(null);
 
-  // Page rename & delete
+  // Page rename, share & delete
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameTitle, setRenameTitle] = useState('');
   const [renaming, setRenaming] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [deletePageOpen, setDeletePageOpen] = useState(false);
   const [deletingPage, setDeletingPage] = useState(false);
 
@@ -116,6 +126,71 @@ export default function PageWorkspacePage() {
   useEffect(() => {
     void loadPage(false);
   }, [loadPage]);
+
+  // Scroll & highlight target block when arriving from Global Search (?block=...)
+  useEffect(() => {
+    const targetBlockId = searchParams.get('block');
+    if (!targetBlockId || !page) return;
+
+    setHighlightedBlockId(targetBlockId);
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-block-id="${targetBlockId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 100);
+
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedBlockId((prev) => (prev === targetBlockId ? null : prev));
+    }, 3500);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [searchParams, page?.id]);
+
+  // Real-time SSE subscription (strictly via Authorization Bearer header)
+  useEffect(() => {
+    if (!id || !page || error) return;
+
+    const unsubscribe = subscribePageEvents({
+      pageId: id,
+      onConnectionChange: setSseConnected,
+      onEvent: ({ event, data }) => {
+        if (event === 'connected') return;
+
+        const actorId = typeof data.actorId === 'string' ? data.actorId : null;
+        const actorUsername = typeof data.actorUsername === 'string' ? data.actorUsername : null;
+        if (actorId && actorId !== user?.id && actorUsername) {
+          toast('info', t('realtime.updatedByOther', { username: actorUsername }));
+        }
+
+        if (event === 'page:updated') {
+          void refreshSidebar();
+        }
+        void loadPage(true);
+      },
+      onAccessRevoked: (reason) => {
+        if (reason === 'USER_DEACTIVATED' || reason === 'USER_DELETED') {
+          toast('error', t('realtime.accessRevokedTitle'), translateApiError(null, t));
+          logout();
+          navigate('/login', { replace: true });
+          return;
+        }
+        toast('error', t('realtime.accessRevokedTitle'), t('realtime.accessRevokedDesc'));
+        void refreshSidebar();
+        navigate('/', { replace: true });
+      },
+      onSessionExpired: () => {
+        toast('error', t('realtime.sessionExpiredTitle'), t('realtime.sessionExpiredDesc'));
+        logout();
+        navigate('/login', { replace: true });
+      },
+    });
+
+    return unsubscribe;
+  }, [id, page?.id, Boolean(error), user?.id, loadPage, refreshSidebar, logout, navigate, toast, t]);
 
   function handleVersionConflict(
     err: unknown,
@@ -380,16 +455,17 @@ export default function PageWorkspacePage() {
             </>
           )}
 
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled
-            title={t('pageView.shareTooltip')}
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            {t('pageView.share')}
-          </Button>
+          {deletable && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setShareOpen(true)}
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              {t('pageView.share')}
+            </Button>
+          )}
 
           {deletable && (
             <Button
@@ -422,6 +498,10 @@ export default function PageWorkspacePage() {
               {t('status.private')}
             </Badge>
           )}
+          <Badge tone={sseConnected ? 'emerald' : 'neutral'}>
+            <Radio className={`h-3 w-3 ${sseConnected ? 'animate-pulse' : ''}`} />
+            {sseConnected ? t('realtime.live') : t('realtime.connecting')}
+          </Badge>
           <span className="text-xs text-slate-400">
             {t('pageView.ownerUpdated', {
               owner: page.owner?.username ?? t('common.unknown'),
@@ -470,12 +550,13 @@ export default function PageWorkspacePage() {
             <>
               {page.blocks.map((block, idx) => (
                 <BlockItem
-                  key={block.id}
+                  key={`${block.id}-${reloadEpoch}`}
                   block={block}
                   siblings={page.blocks}
                   index={idx}
                   toggleDepth={0}
                   editable={editable}
+                  highlightedBlockId={highlightedBlockId}
                   draggedBlockId={draggedBlockId}
                   onDragStartBlock={setDraggedBlockId}
                   onDropOnBlock={handleDropOnBlock}
@@ -537,9 +618,23 @@ export default function PageWorkspacePage() {
 
       <ConflictModal
         conflict={conflict}
-        onReloadLatest={() => loadPage(true)}
+        onReloadLatest={async () => {
+          await loadPage(true);
+          setReloadEpoch((n) => n + 1);
+        }}
         onClose={() => setConflict(null)}
       />
+
+      {deletable && (
+        <SharePublishModal
+          open={shareOpen}
+          page={page}
+          onClose={() => setShareOpen(false)}
+          onPageUpdated={async () => {
+            await Promise.all([loadPage(true), refreshSidebar()]);
+          }}
+        />
+      )}
 
       {/* Delete Block Confirmation */}
       <ConfirmDialog

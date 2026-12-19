@@ -131,6 +131,56 @@ export interface PageDetail extends PageSummary {
   blocks: BlockTreeNode[];
 }
 
+export interface PagePermissionItem {
+  id: string;
+  pageId: string;
+  userId: string;
+  role: PageRole;
+  user: {
+    id: string;
+    username: string;
+    email: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicBlockTreeNode {
+  id: string;
+  parentId: string | null;
+  type: BlockType;
+  data: Record<string, unknown>;
+  sortOrder: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  children: PublicBlockTreeNode[];
+}
+
+export interface PublicPageDetail {
+  id: string;
+  title: string;
+  publicSlug: string;
+  isPublished: boolean;
+  owner: PageOwner | null;
+  createdAt: string;
+  updatedAt: string;
+  blocks: PublicBlockTreeNode[];
+}
+
+export interface SearchResultItem {
+  pageId: string;
+  pageTitle: string;
+  blockId: string;
+  blockType: BlockType;
+  preview: string;
+  updatedAt: string;
+}
+
+export interface SearchMeta extends PaginationMeta {
+  q: string;
+}
+
 export interface ApiSuccessResponse<T, M = undefined> {
   success: true;
   data: T;

@@ -46,6 +46,7 @@ interface BlockItemProps extends BlockItemCallbacks {
   index: number;
   toggleDepth: number; // Number of ancestor toggles above this block (0 at root)
   editable: boolean;
+  highlightedBlockId?: string | null;
   draggedBlockId: string | null;
   onDragStartBlock: (blockId: string | null) => void;
   onDropOnBlock: (
@@ -63,6 +64,7 @@ export function BlockItem({
   index,
   toggleDepth,
   editable,
+  highlightedBlockId,
   draggedBlockId,
   onDragStartBlock,
   onDropOnBlock,
@@ -75,7 +77,8 @@ export function BlockItem({
 }: BlockItemProps) {
   const { t, i18n } = useTranslation();
 
-  // Local editable draft synced when block.version updates from server
+  // Local editable draft synced when block.version updates from server,
+  // while preserving unsaved local edits if an external SSE refresh arrives!
   const [draft, setDraft] = useState<Record<string, unknown>>(block.data);
   const [dirty, setDirty] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
@@ -84,20 +87,25 @@ export function BlockItem({
   const [newCheckItem, setNewCheckItem] = useState('');
   const [dragOverMode, setDragOverMode] = useState<'none' | 'after' | 'inside'>('none');
 
+  // Keep version snapshot that the local draft was based on so 409 Conflict still triggers cleanly
+  const [baseVersion, setBaseVersion] = useState<number>(block.version);
+
   useEffect(() => {
-    setDraft(block.data);
-    setDirty(false);
-    if (block.type === 'TOGGLE') {
-      setCollapsed(Boolean(block.data.collapsed));
+    if (!dirty) {
+      setDraft(block.data);
+      setBaseVersion(block.version);
+      if (block.type === 'TOGGLE') {
+        setCollapsed(Boolean(block.data.collapsed));
+      }
     }
-  }, [block.id, block.version, block.data, block.type]);
+  }, [block.id, block.version, block.data, block.type, dirty]);
 
   async function commitDraft(overrideData?: Record<string, unknown>) {
     if (!editable) return;
     const payload = overrideData ?? draft;
     setSaveStatus('saving');
     try {
-      await onUpdateBlock(block, payload);
+      await onUpdateBlock({ ...block, version: baseVersion }, payload);
       setDirty(false);
       setSaveStatus('saved');
       window.setTimeout(() => setSaveStatus('idle'), 1800);
@@ -584,6 +592,7 @@ export function BlockItem({
                     index={childIdx}
                     toggleDepth={nextToggleDepth}
                     editable={editable}
+                    highlightedBlockId={highlightedBlockId}
                     draggedBlockId={draggedBlockId}
                     onDragStartBlock={onDragStartBlock}
                     onDropOnBlock={onDropOnBlock}
@@ -616,8 +625,11 @@ export function BlockItem({
     }
   }
 
+  const isHighlighted = highlightedBlockId === block.id;
+
   return (
     <div
+      data-block-id={block.id}
       draggable={editable}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -625,11 +637,13 @@ export function BlockItem({
       onDragLeave={() => setDragOverMode('none')}
       onDrop={(e) => void handleDrop(e, 'after')}
       className={`group/block relative rounded-xl border bg-white p-3.5 transition-all ${
-        draggedBlockId === block.id
-          ? 'opacity-50 border-indigo-300'
-          : dragOverMode === 'after'
-            ? 'border-b-2 border-b-indigo-500 border-slate-200'
-            : 'border-slate-200/80 hover:border-slate-300/90'
+        isHighlighted
+          ? 'border-indigo-500 ring-2 ring-indigo-500/30 bg-indigo-50/20'
+          : draggedBlockId === block.id
+            ? 'opacity-50 border-indigo-300'
+            : dragOverMode === 'after'
+              ? 'border-b-2 border-b-indigo-500 border-slate-200'
+              : 'border-slate-200/80 hover:border-slate-300/90'
       }`}
     >
       {/* Block Action Bar */}

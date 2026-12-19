@@ -226,6 +226,10 @@
     "INVALID_FILE_TYPE": "Only JPG, PNG, and WebP images are supported.",
     "INVALID_FILE_SIGNATURE": "Invalid image file signature. Please upload a genuine JPG, PNG, or WebP file.",
     "UNAUTHORIZED_ASSET_REFERENCE": "You are not authorized to reference this image asset.",
+    "PERMISSION_ALREADY_EXISTS": "This user already has access to the page.",
+    "CANNOT_SHARE_WITH_SELF_OR_OWNER": "You cannot share a page with yourself or the page owner.",
+    "TARGET_USER_INACTIVE": "Cannot share a page with an inactive user.",
+    "PUBLIC_PAGE_NOT_FOUND": "This public page is unpublished or does not exist.",
     "INTERNAL_SERVER_ERROR": "An unexpected server error occurred. Please try again."
   },
   "editor": {
@@ -342,5 +346,55 @@
       "copiedDraft": "Draft copied",
       "reloadLatest": "Load latest version"
     }
+  },
+  "sharing": {
+    "title": "Share & Publish",
+    "description": "Manage public access and collaborate with team members.",
+    "publicSectionTitle": "Public Page",
+    "publicEnabledDesc": "Anyone with the link can view this page (read-only).",
+    "publicDisabledDesc": "Only invited members and administrators can view this page.",
+    "publishButton": "Publish",
+    "unpublishButton": "Unpublish",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied",
+    "openPublicPage": "Open public page",
+    "publishedToast": "Page published",
+    "unpublishedToast": "Page unpublished",
+    "membersSectionTitle": "People with access",
+    "emailPlaceholder": "Invite by user email...",
+    "inviteButton": "Share",
+    "sharedToast": "Access granted",
+    "roleUpdatedToast": "Permission updated",
+    "revokedToast": "Access revoked",
+    "noMembers": "Not shared with anyone yet.",
+    "removeAccess": "Remove"
+  },
+  "publicPage": {
+    "readOnlyBadge": "Public Read-only",
+    "signInCta": "Sign in",
+    "unavailableTitle": "Page Not Available",
+    "unavailableDesc": "This page may have been unpublished by its owner or the link is invalid.",
+    "emptyContent": "This published page has no content blocks yet."
+  },
+  "search": {
+    "title": "Search Workspace",
+    "subtitle": "Search text across all accessible pages and block types.",
+    "inputPlaceholder": "Type keywords to search blocks...",
+    "allPagesFilter": "All accessible pages",
+    "startTitle": "Search across your pages",
+    "startDesc": "Enter a keyword above to find headings, paragraphs, posts, checklists, images, and toggles.",
+    "noResultsTitle": "No matching blocks found",
+    "noResultsDesc": "No active blocks matched \"{{query}}\" in pages you can access.",
+    "resultsCount": "{{total}} result(s) for \"{{query}}\"",
+    "openBlock": "Open in page"
+  },
+  "realtime": {
+    "live": "Live",
+    "connecting": "Connecting...",
+    "updatedByOther": "Updated by {{username}}",
+    "accessRevokedTitle": "Access revoked",
+    "accessRevokedDesc": "Your access to this page has been removed.",
+    "sessionExpiredTitle": "Session expired",
+    "sessionExpiredDesc": "Please sign in again to continue."
   }
 }

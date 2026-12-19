@@ -5,8 +5,13 @@ import type {
   BlockTreeNode,
   BlockType,
   PageDetail,
+  PagePermissionItem,
+  PageRole,
   PageSummary,
   PaginationMeta,
+  PublicPageDetail,
+  SearchMeta,
+  SearchResultItem,
   TrashBlock,
   UploadedImageAsset,
   User,
@@ -214,6 +219,43 @@ export const pagesApi = {
     return apiRequest<{ id: string; deleted: boolean }>(`/pages/${id}`, {
       method: 'DELETE',
     });
+  },
+  listPermissions(pageId: string) {
+    return apiRequest<PagePermissionItem[]>(`/pages/${pageId}/permissions`);
+  },
+  share(pageId: string, input: { email?: string; userId?: string; role: PageRole }) {
+    return apiRequest<PagePermissionItem>(`/pages/${pageId}/permissions`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  updatePermission(pageId: string, userId: string, role: PageRole) {
+    return apiRequest<PagePermissionItem>(`/pages/${pageId}/permissions/${userId}`, {
+      method: 'PATCH',
+      body: { role },
+    });
+  },
+  revokePermission(pageId: string, userId: string) {
+    return apiRequest<{ pageId: string; userId: string; revoked: boolean }>(
+      `/pages/${pageId}/permissions/${userId}`,
+      { method: 'DELETE' }
+    );
+  },
+  getPublicBySlug(slug: string) {
+    return apiRequest<PublicPageDetail>(`/public/pages/${encodeURIComponent(slug)}`, {
+      auth: false,
+    });
+  },
+};
+
+export const searchApi = {
+  search(params: { q: string; page?: number; limit?: number; pageId?: string }) {
+    const qs = new URLSearchParams();
+    qs.set('q', params.q);
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.pageId) qs.set('pageId', params.pageId);
+    return apiRequest<SearchResultItem[], SearchMeta>(`/search?${qs.toString()}`);
   },
 };
 

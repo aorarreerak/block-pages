@@ -226,6 +226,10 @@
     "INVALID_FILE_TYPE": "รองรับเฉพาะไฟล์รูปภาพ JPG, PNG และ WebP เท่านั้น",
     "INVALID_FILE_SIGNATURE": "ลายเซ็นไฟล์รูปภาพไม่ถูกต้อง กรุณาอัปโหลดไฟล์ JPG, PNG หรือ WebP จริงเท่านั้น",
     "UNAUTHORIZED_ASSET_REFERENCE": "คุณไม่มีสิทธิ์อ้างอิงไฟล์รูปภาพนี้",
+    "PERMISSION_ALREADY_EXISTS": "ผู้ใช้นี้มีสิทธิ์เข้าถึงหน้านี้อยู่แล้ว",
+    "CANNOT_SHARE_WITH_SELF_OR_OWNER": "ไม่สามารถแชร์หน้าให้กับตนเองหรือเจ้าของหน้าได้",
+    "TARGET_USER_INACTIVE": "ไม่สามารถแชร์หน้าให้กับผู้ใช้ที่ยังไม่เปิดใช้งานได้",
+    "PUBLIC_PAGE_NOT_FOUND": "หน้าสาธารณะนี้ถูกยกเลิกการเผยแพร่แล้วหรือไม่มีอยู่",
     "INTERNAL_SERVER_ERROR": "เกิดข้อผิดพลาดภายในระบบ กรุณาลองใหม่อีกครั้ง"
   },
   "editor": {
@@ -342,5 +346,55 @@
       "copiedDraft": "คัดลอกแล้ว",
       "reloadLatest": "โหลดเวอร์ชันล่าสุด"
     }
+  },
+  "sharing": {
+    "title": "แชร์และเผยแพร่",
+    "description": "จัดการการเผยแพร่สาธารณะและสิทธิ์การเข้าถึงของสมาชิกในทีม",
+    "publicSectionTitle": "หน้าสาธารณะ (Public Page)",
+    "publicEnabledDesc": "ทุกคนที่มีลิงก์สามารถเปิดอ่านหน้านี้ได้ (อ่านอย่างเดียว)",
+    "publicDisabledDesc": "เฉพาะเจ้าของ สมาชิกที่ได้รับแชร์ และผู้ดูแลระบบเท่านั้นที่เข้าถึงได้",
+    "publishButton": "เผยแพร่",
+    "unpublishButton": "ยกเลิกเผยแพร่",
+    "copyLink": "คัดลอกลิงก์",
+    "linkCopied": "คัดลอกลิงก์แล้ว",
+    "openPublicPage": "เปิดหน้าสาธารณะ",
+    "publishedToast": "เผยแพร่หน้าสาธารณะแล้ว",
+    "unpublishedToast": "ยกเลิกการเผยแพร่แล้ว",
+    "membersSectionTitle": "ผู้ที่มีสิทธิ์เข้าถึง",
+    "emailPlaceholder": "ระบุอีเมลผู้ใช้ที่ต้องการแชร์...",
+    "inviteButton": "แชร์",
+    "sharedToast": "แชร์สิทธิ์สำเร็จ",
+    "roleUpdatedToast": "อัปเดตสิทธิ์เรียบร้อย",
+    "revokedToast": "ยกเลิกสิทธิ์เรียบร้อย",
+    "noMembers": "ยังไม่ได้แชร์หน้านี้ให้ผู้อื่น",
+    "removeAccess": "ลบสิทธิ์"
+  },
+  "publicPage": {
+    "readOnlyBadge": "อ่านอย่างเดียว (สาธารณะ)",
+    "signInCta": "เข้าสู่ระบบ",
+    "unavailableTitle": "ไม่สามารถเข้าถึงหน้านี้ได้",
+    "unavailableDesc": "หน้านี้อาจถูกยกเลิกการเผยแพร่แล้วหรือลิงก์ไม่ถูกต้อง",
+    "emptyContent": "หน้าสาธารณะนี้ยังไม่มีเนื้อหา Block"
+  },
+  "search": {
+    "title": "ค้นหาในพื้นที่ทำงาน",
+    "subtitle": "ค้นหาข้อความภายใน Block จากทุกหน้าที่คุณมีสิทธิ์เข้าถึง",
+    "inputPlaceholder": "พิมพ์คำค้นหา...",
+    "allPagesFilter": "ทุกหน้าที่เข้าถึงได้",
+    "startTitle": "ค้นหาเนื้อหาข้ามหน้า",
+    "startDesc": "พิมพ์คำค้นหาด้านบนเพื่อค้นหาหัวข้อ ข้อความ โพสต์ รูปภาพ รายการตรวจสอบ และ Toggle",
+    "noResultsTitle": "ไม่พบ Block ที่ตรงกับคำค้นหา",
+    "noResultsDesc": "ไม่พบ Block ที่ใช้งานอยู่ซึ่งตรงกับ \"{{query}}\" ในหน้าที่คุณมีสิทธิ์เข้าถึง",
+    "resultsCount": "พบ {{total}} รายการสำหรับ \"{{query}}\"",
+    "openBlock": "เปิดดูในหน้า"
+  },
+  "realtime": {
+    "live": "เชื่อมต่อสด",
+    "connecting": "กำลังเชื่อมต่อ...",
+    "updatedByOther": "อัปเดตโดย {{username}}",
+    "accessRevokedTitle": "สิทธิ์การเข้าถึงถูกยกเลิก",
+    "accessRevokedDesc": "สิทธิ์การเข้าถึงหน้านี้ของคุณถูกยกเลิกแล้ว",
+    "sessionExpiredTitle": "เซสชันหมดอายุ",
+    "sessionExpiredDesc": "กรุณาเข้าสู่ระบบใหม่อีกครั้ง"
   }
 }

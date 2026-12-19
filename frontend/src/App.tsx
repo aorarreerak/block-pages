@@ -13,6 +13,8 @@ import PendingActivationPage from './pages/PendingActivationPage';
 import WorkspaceHomePage from './pages/WorkspaceHomePage';
 import PageWorkspacePage from './pages/PageWorkspacePage';
 import TrashPage from './pages/TrashPage';
+import SearchPage from './pages/SearchPage';
+import PublicPageView from './pages/PublicPageView';
 import AdminUsersPage from './pages/AdminUsersPage';
 
 export default function App() {
@@ -27,12 +29,14 @@ export default function App() {
               <Route path="/register" element={<RegisterPage />} />
             </Route>
             <Route path="/pending-activation" element={<PendingActivationPage />} />
+            <Route path="/p/:slug" element={<PublicPageView />} />
 
             {/* Protected Workspace Routes */}
             <Route element={<ProtectedRoute />}>
               <Route element={<WorkspaceLayout />}>
                 <Route path="/" element={<WorkspaceHomePage />} />
                 <Route path="/pages/:id" element={<PageWorkspacePage />} />
+                <Route path="/search" element={<SearchPage />} />
                 <Route path="/trash" element={<TrashPage />} />
 
                 {/* Super Admin Only Routes */}
