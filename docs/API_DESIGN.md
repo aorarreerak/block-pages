@@ -1,0 +1,152 @@
+# API Design — Block Pages
+
+## 1. Conventions
+
+- **Base URL**: `/api`
+- **Content-Type**: `application/json` (ยกเว้น Image Upload ใช้ `multipart/form-data` และ SSE ใช้ `text/event-stream`)
+- **Authentication**: `Authorization: Bearer <jwt_token>`
+- **Standard Success Response**:
+```json
+{
+  "success": true,
+  "data": {},
+  "meta": {}
+}
+```
+- **Standard Error Response**:
+```json
+{
+  "success": false,
+  "error": {
+    "code": "CONFLICT",
+    "message": "Block has been modified by another user",
+    "details": { "currentVersion": 4 }
+  }
+}
+```
+
+### Standard HTTP Status Codes
+| Status | Usage |
+| :--- | :--- |
+| `200 OK` | อ่าน / แก้ไข / ย้าย / กู้คืน สำเร็จ |
+| `201 Created` | สมัครสมาชิก / สร้าง Page / สร้าง Block / อัปโหลดรูป สำเร็จ |
+| `400 Bad Request` | Validation error, Cycle detected, Max depth exceeded, Invalid file |
+| `401 Unauthorized` | ไม่มี Token หรือ Token ไม่ถูกต้อง/หมดอายุ |
+| `403 Forbidden` | ไม่มีสิทธิ์เข้าถึงทรัพยากร หรือบัญชีผู้ใช้ยังไม่ถูก Activate |
+| `404 Not Found` | ไม่พบ Page, Block, User หรือ Revision |
+| `409 Conflict` | Email ซ้ำ, Optimistic Locking version mismatch, Parent deleted on restore |
+| `410 Gone` | Block ถูกลบเกิน 7 วัน ไม่สามารถกู้คืนได้ |
+| `413 Payload Too Large` | ไฟล์รูปภาพเกิน 5 MB |
+| `500 Internal Server Error` | ข้อผิดพลาดภายในระบบ |
+
+---
+
+## 2. Endpoints Overview
+
+### 2.1 Health Check (Phase 1)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/health` | Public | ตรวจสอบสถานะ Backend และ Database Connection |
+
+### 2.2 Authentication (Phase 2)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Public | สมัครสมาชิกใหม่ (สถานะเริ่มต้น `isActive: false`) |
+| `POST` | `/api/auth/login` | Public | เข้าสู่ระบบด้วย `email` + `password` รับ JWT (ต้อง Active แล้ว) |
+| `GET` | `/api/auth/me` | Required | ดูข้อมูลโปรไฟล์ผู้ใช้ปัจจุบัน |
+
+### 2.3 User Management — Super Admin Only (Phase 2)
+| Method | Endpoint | Auth / Role | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/admin/users` | `SUPER_ADMIN` | ดูรายการผู้ใช้ทั้งหมด (รองรับ pagination และ filter `isActive`) |
+| `GET` | `/api/admin/users/:id` | `SUPER_ADMIN` | ดูรายละเอียดผู้ใช้รายบุคคล |
+| `PATCH` | `/api/admin/users/:id/activate` | `SUPER_ADMIN` | เปิด/ปิดการใช้งานบัญชี (`{ isActive: true/false }`) |
+| `PATCH` | `/api/admin/users/:id` | `SUPER_ADMIN` | แก้ไขข้อมูลผู้ใช้ (`username`, `email`, `role`, `isActive`) |
+| `DELETE` | `/api/admin/users/:id` | `SUPER_ADMIN` | ลบผู้ใช้ (Soft delete, ห้ามลบตัวเอง) |
+
+### 2.4 Page Management (Phase 3)
+| Method | Endpoint | Auth / Permission | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/pages` | Required | สร้าง Page ใหม่ (ผู้สร้างเป็น Owner) |
+| `GET` | `/api/pages` | Required | ดูรายการ Page ที่ผู้ใช้เข้าถึงได้ พร้อม Pagination (`?page=1&limit=10`) |
+| `GET` | `/api/pages/:id` | Optional* | ดูข้อมูล Page พร้อม Block Tree ที่เรียงลำดับแล้ว (*อ่านได้โดยไม่ต้อง Login หาก `isPublished=true`) |
+| `PATCH` | `/api/pages/:id` | Owner / Editor* / Super Admin | แก้ไข `title`, `isPublished` (*Editor แก้ไข title ได้; ตั้งค่า Publish และจัดการ Share เฉพาะ Owner / Super Admin) |
+| `DELETE` | `/api/pages/:id` | Owner / Super Admin | ลบ Page |
+| `GET` | `/api/pages/:id/permissions` | Owner / Super Admin | ดูรายชื่อผู้ที่ได้รับแชร์ Page |
+| `PUT` | `/api/pages/:id/permissions` | Owner / Super Admin | แชร์ Page หรือเปลี่ยนสิทธิ์ (`{ userId` หรือ `email`, `role: "EDITOR" \| "VIEWER" }`) |
+| `DELETE` | `/api/pages/:id/permissions/:userId` | Owner / Super Admin | ยกเลิกการแชร์ Page ให้ผู้ใช้ |
+| `GET` | `/api/public/pages/:id` | Public | เปิดอ่าน Page ที่ Publish แล้วแบบ Read-only โดยไม่ต้องเข้าสู่ระบบ |
+
+### 2.5 Block Management (Phase 4)
+| Method | Endpoint | Auth / Permission | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/pages/:pageId/blocks` | Owner / Editor / Super Admin | สร้าง Block ใหม่ (`type`, `data`, `parentId?`, `afterBlockId?`, `position?: "top" \| "bottom"`) |
+| `PATCH` | `/api/blocks/:id` | Owner / Editor / Super Admin | แก้ไขข้อมูล Block (ต้องส่ง `version` สำหรับ Optimistic Locking) |
+| `POST` | `/api/blocks/:id/move` | Owner / Editor / Super Admin | ย้ายลำดับ / ย้ายเข้า-ออก Toggle / ย้ายข้าม Page (`targetPageId?`, `targetParentId?`, `afterBlockId?`, `position?`, `version`) |
+| `DELETE` | `/api/blocks/:id` | Owner / Editor / Super Admin | Soft Delete Block พร้อม Block ลูกทั้งหมด |
+| `GET` | `/api/pages/:pageId/blocks/trash` | Owner / Editor / Super Admin | ดูรายการ Block ที่ถูกลบภายใน 7 วันที่สามารถกู้คืนได้ |
+| `POST` | `/api/blocks/:id/restore` | Owner / Editor / Super Admin | กู้คืน Block (และลูก) กลับตำแหน่งเดิมภายใน 7 วัน |
+| `GET` | `/api/blocks/:id/revisions` | Viewer+ / Super Admin | ดูประวัติการแก้ไขของ Block (ใครแก้, เมื่อไร, ก่อน/หลัง) |
+
+### 2.6 Image Upload (Phase 4)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/uploads/images` | Required | อัปโหลดรูปภาพ (`jpg`/`png`/`webp`, <= 5 MB) ขึ้น Cloudinary คืน `{ id, url, mimeType, sizeBytes }` |
+
+### 2.7 Search (Phase 5)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/search?q=keyword&page=1&limit=20` | Required | ค้นหาข้อความใน Block จากทุก Page ที่ผู้ใช้มีสิทธิ์ (ไม่รวม Block ที่ถูกลบ) |
+
+### 2.8 Real-time Notifications — SSE (Phase 5)
+| Method | Endpoint | Auth / Permission | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/pages/:pageId/events` | Viewer+ / Super Admin / Public (if published) | Subscribe SSE stream สำหรับรับ Event เมื่อ Page หรือ Block ถูกแก้ไข |
+
+### 2.9 API Documentation (Phase 5)
+| Method | Endpoint | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/docs` | Public | Swagger UI |
+| `GET` | `/api/docs.json` | Public | OpenAPI 3.0 JSON Spec |
+
+---
+
+## 3. Key Request / Response Examples
+
+### Move Block (`POST /api/blocks/:id/move`)
+```json
+// Request
+{
+  "targetPageId": "550e8400-e29b-41d4-a716-446655440000",
+  "targetParentId": "660e8400-e29b-41d4-a716-446655440001",
+  "afterBlockId": "770e8400-e29b-41d4-a716-446655440002",
+  "version": 3
+}
+
+// Response 200 OK
+{
+  "success": true,
+  "data": {
+    "id": "880e8400-e29b-41d4-a716-446655440003",
+    "pageId": "550e8400-e29b-41d4-a716-446655440000",
+    "parentId": "660e8400-e29b-41d4-a716-446655440001",
+    "sortOrder": "1536.000000000000000",
+    "version": 4
+  }
+}
+```
+
+### Optimistic Locking Conflict (`409 Conflict`)
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VERSION_CONFLICT",
+    "message": "Block was modified by another user. Please refresh and retry.",
+    "details": {
+      "expectedVersion": 3,
+      "currentVersion": 4
+    }
+  }
+}
+```

@@ -1,0 +1,156 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  GENERAL_USER
+}
+
+enum PageRole {
+  EDITOR
+  VIEWER
+}
+
+enum BlockType {
+  HEADING
+  TEXT
+  POST
+  IMAGE
+  CHECKLIST
+  TOGGLE
+}
+
+enum RevisionAction {
+  CREATE
+  UPDATE
+  MOVE
+  DELETE
+  RESTORE
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  username     String    @db.VarChar(20)
+  email        String    @unique @db.VarChar(255)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  role         UserRole  @default(GENERAL_USER)
+  isActive     Boolean   @default(false) @map("is_active")
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  ownedPages      Page[]           @relation("PageOwner")
+  pagePermissions PagePermission[]
+  createdBlocks   Block[]          @relation("BlockCreator")
+  updatedBlocks   Block[]          @relation("BlockUpdater")
+  deletedBlocks   Block[]          @relation("BlockDeleter")
+  blockRevisions  BlockRevision[]
+  uploadedAssets  UploadedAsset[]
+
+  @@index([role, isActive])
+  @@map("users")
+}
+
+model Page {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String   @db.VarChar(255)
+  ownerId     String   @map("owner_id") @db.Uuid
+  isPublished Boolean  @default(false) @map("is_published")
+  publicSlug  String?  @unique @map("public_slug") @db.VarChar(100)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner       User             @relation("PageOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  permissions PagePermission[]
+  blocks      Block[]
+
+  @@index([ownerId, updatedAt(sort: Desc)])
+  @@index([isPublished])
+  @@map("pages")
+}
+
+model PagePermission {
+  id        String   @id @default(uuid()) @db.Uuid
+  pageId    String   @map("page_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      PageRole
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pageId, userId])
+  @@index([userId])
+  @@map("page_permissions")
+}
+
+model Block {
+  id            String    @id @default(uuid()) @db.Uuid
+  pageId        String    @map("page_id") @db.Uuid
+  parentId      String?   @map("parent_id") @db.Uuid
+  type          BlockType
+  data          Json      @db.JsonB
+  searchText    String    @default("") @map("search_text") @db.Text
+  sortOrder     Decimal   @map("sort_order") @db.Decimal(30, 15)
+  version       Int       @default(1)
+  createdById   String    @map("created_by_id") @db.Uuid
+  updatedById   String?   @map("updated_by_id") @db.Uuid
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById   String?   @map("deleted_by_id") @db.Uuid
+  deletedRootId String?   @map("deleted_root_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  page      Page            @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  parent    Block?          @relation("BlockTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Block[]         @relation("BlockTree")
+  createdBy User            @relation("BlockCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy User?           @relation("BlockUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  deletedBy User?           @relation("BlockDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
+  revisions BlockRevision[]
+
+  @@index([pageId, deletedAt, parentId, sortOrder])
+  @@index([parentId, sortOrder])
+  @@index([deletedRootId])
+  @@map("blocks")
+}
+
+model BlockRevision {
+  id         String         @id @default(uuid()) @db.Uuid
+  blockId    String         @map("block_id") @db.Uuid
+  version    Int
+  action     RevisionAction
+  beforeData Json?          @map("before_data") @db.JsonB
+  afterData  Json?          @map("after_data") @db.JsonB
+  editedById String         @map("edited_by_id") @db.Uuid
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  block    Block @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  editedBy User  @relation(fields: [editedById], references: [id], onDelete: Restrict)
+
+  @@index([blockId, createdAt(sort: Desc)])
+  @@map("block_revisions")
+}
+
+model UploadedAsset {
+  id           String   @id @default(uuid()) @db.Uuid
+  uploadedById String   @map("uploaded_by_id") @db.Uuid
+  publicId     String   @unique @map("public_id") @db.VarChar(255)
+  url          String   @unique @db.VarChar(1024)
+  mimeType     String   @map("mime_type") @db.VarChar(50)
+  sizeBytes    Int      @map("size_bytes")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([uploadedById])
+  @@map("uploaded_assets")
+}
