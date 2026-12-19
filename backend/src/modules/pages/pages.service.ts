@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Page, PageRole, Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import { sseHub } from '../realtime/sseHub';
 import { EffectivePageRole, PageContext, SafeUser } from '../../types/express';
 import { AppError } from '../../utils/appError';
 import { buildBlockTree, toPublicBlockTree } from '../../utils/blockTree';
@@ -225,6 +226,13 @@ export async function updatePage(context: PageContext, input: UpdatePageInput) {
     },
   });
 
+  sseHub.broadcastToPage(updated.id, 'page:updated', {
+    pageId: updated.id,
+    title: updated.title,
+    isPublished: updated.isPublished,
+    timestamp: new Date().toISOString(),
+  });
+
   return {
     id: updated.id,
     title: updated.title,
@@ -242,6 +250,8 @@ export async function deletePage(pageId: string) {
   await prisma.page.delete({
     where: { id: pageId },
   });
+
+  sseHub.disconnectPageAllClients(pageId, 'PAGE_DELETED');
 
   return { id: pageId, deleted: true };
 }
@@ -390,6 +400,8 @@ export async function revokePagePermission(pageId: string, targetUserId: string)
   await prisma.pagePermission.delete({
     where: { id: existing.id },
   });
+
+  sseHub.disconnectUserFromPage(pageId, targetUserId, 'PERMISSION_REVOKED');
 
   return { pageId, userId: targetUserId, revoked: true };
 }

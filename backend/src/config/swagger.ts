@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Block Pages API',
     version: '1.0.0',
     description:
-      'REST API for Block Pages (Phase 1–4C: Health, Auth, Admin Users, Pages, Sharing, Public Pages, Block CRUD/Ordering/Move/Delete/Restore, Optimistic Locking, Revision History & Image Upload).',
+      'REST API for Block Pages (Complete Backend API: Health, Auth, Admin Users, Pages, Sharing, Public Pages, Blocks, Optimistic Locking, Revisions, Image Upload, Search & Real-time SSE).',
   },
   servers: [{ url: '/api', description: 'API Base Path' }],
   components: {
@@ -636,6 +636,47 @@ export const openApiSpec = {
           '403': { description: 'Forbidden (page edit permission required)' },
           '413': { description: 'File exceeds 5 MB limit' },
           '503': { description: 'Cloudinary credentials not configured' },
+        },
+      },
+    },
+    '/search': {
+      get: {
+        tags: ['Search'],
+        summary: 'Permission-based search across all 6 block types (excludes deleted blocks and blocks under deleted parents)',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 1, maxLength: 100 }, example: 'architecture' },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1, minimum: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, minimum: 1, maximum: 50 } },
+          { name: 'pageId', in: 'query', schema: { type: 'string', format: 'uuid' }, description: 'Optional page filter (enforces page permission)' },
+        ],
+        responses: {
+          '200': {
+            description: 'Paginated search matches with pageId, pageTitle, blockId, blockType, and preview',
+          },
+          '400': { description: 'Missing or invalid query parameters' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden when pageId filter targets an unauthorized page' },
+          '404': { description: 'Page not found when pageId filter does not exist' },
+        },
+      },
+    },
+    '/pages/{pageId}/events': {
+      get: {
+        tags: ['Realtime (SSE)'],
+        summary: 'Subscribe to Server-Sent Events for real-time page and block updates (Authorization header required; query token forbidden)',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'pageId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          '200': {
+            description: 'text/event-stream emitting connected, page:updated, block:created/updated/moved/moved_in/moved_out/deleted/restored, access_revoked, session_expired',
+          },
+          '400': { description: 'Invalid pageId or token passed in query string' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (VIEWER+ or SUPER_ADMIN required)' },
+          '404': { description: 'Page not found' },
         },
       },
     },

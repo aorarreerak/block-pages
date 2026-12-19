@@ -95,17 +95,47 @@
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/uploads/images` | Page Edit (`EDITOR`+ / `SUPER_ADMIN`) | อัปโหลดรูปภาพ `multipart/form-data` (`file`, `pageId`) ตรวจ MIME + Magic Bytes (`jpg`/`png`/`webp`, <= 5 MB) ขึ้น Cloudinary และบันทึก Metadata ลง `uploaded_assets` |
 
-### 2.7 Search (Phase 5)
+### 2.7 Search (Phase 5 — Implemented)
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/search?q=keyword&page=1&limit=20` | Required | ค้นหาข้อความใน Block จากทุก Page ที่ผู้ใช้มีสิทธิ์ (ไม่รวม Block ที่ถูกลบ) |
+| `GET` | `/api/search?q=keyword&page=1&limit=20&pageId?` | Required | ค้นหาข้อความใน Block ครบ 6 ชนิดด้วย Database-level Permission Filtering และ Top-down Recursive CTE (ไม่รวม Deleted Blocks และ Blocks ภายใต้ Deleted Parent) |
 
-### 2.8 Real-time Notifications — SSE (Phase 5)
+**Search Response Example (`200 OK`)**:
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "pageId": "550e8400-e29b-41d4-a716-446655440000",
+      "pageTitle": "Engineering Handbook",
+      "blockId": "880e8400-e29b-41d4-a716-446655440003",
+      "blockType": "POST",
+      "preview": "...System Architecture overview and deployment...",
+      "updatedAt": "2026-12-19T14:30:00.000Z"
+    }
+  ],
+  "meta": { "q": "architecture", "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+}
+```
+
+### 2.8 Real-time Notifications — SSE (Phase 5 — Implemented)
 | Method | Endpoint | Auth / Permission | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/pages/:pageId/events` | Viewer+ / Super Admin / Public (if published) | Subscribe SSE stream สำหรับรับ Event เมื่อ Page หรือ Block ถูกแก้ไข |
+| `GET` | `/api/pages/:pageId/events` | `VIEWER`+ / `SUPER_ADMIN` (Bearer Header Only) | Subscribe `text/event-stream` รับ Event หลัง Transaction Commit (`block:created`, `block:updated`, `block:moved`, `block:moved_in`, `block:moved_out`, `block:deleted`, `block:restored`, `page:updated`); ห้ามส่ง JWT ผ่าน Query String (`400`); ตัดการเชื่อมต่อทันทีเมื่อ Revoke Permission, Deactivate/Delete User หรือ Token หมดอายุ |
 
-### 2.9 API Documentation (Phase 5)
+**SSE Stream Example**:
+```text
+retry: 3000
+event: connected
+data: {"pageId":"550e8400-e29b-41d4-a716-446655440000","timestamp":"2026-12-19T14:30:00.000Z"}
+
+event: block:created
+data: {"pageId":"550e8400-e29b-41d4-a716-446655440000","blockId":"880e8400-...","type":"TEXT","parentId":null,"version":1,"actorId":"...","actorUsername":"alice_dev","timestamp":"..."}
+```
+
+> **Multi-instance Note**: SSE Hub ใช้ In-memory `Map` เหมาะกับ Single-instance Modular Monolith (เช่น Docker / Render single service) หากขยายเป็น Multi-instance ในอนาคตสามารถเปลี่ยน Backend ของ `sseHub` เป็น PostgreSQL `LISTEN/NOTIFY` หรือ Redis Pub/Sub ได้โดยไม่กระทบ API Contract
+
+### 2.9 API Documentation (Phase 5 — Implemented)
 | Method | Endpoint | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/docs` | Public | Swagger UI |

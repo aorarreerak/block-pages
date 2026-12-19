@@ -1,6 +1,7 @@
 import { Block, BlockType, Prisma, RevisionAction, UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { resolveEffectivePageRole } from '../../middlewares/pagePermission.middleware';
+import { sseHub } from '../realtime/sseHub';
 import { SafeUser } from '../../types/express';
 import { AppError } from '../../utils/appError';
 import {
@@ -316,7 +317,7 @@ export async function createBlock(
     };
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await validateParentAndDepth(tx, pageId, parentId, input.type);
 
     if (input.type === BlockType.IMAGE) {
@@ -374,6 +375,19 @@ export async function createBlock(
 
     return serializeBlock(created);
   });
+
+  sseHub.broadcastToPage(pageId, 'block:created', {
+    pageId,
+    blockId: result.id,
+    type: result.type,
+    parentId: result.parentId,
+    version: result.version,
+    actorId: actor.id,
+    actorUsername: actor.username,
+    timestamp: new Date().toISOString(),
+  });
+
+  return result;
 }
 
 export async function getBlockById(blockId: string, actor: SafeUser): Promise<SerializedBlock> {
@@ -447,7 +461,7 @@ export async function updateBlock(
     };
   }
 
-  return prisma.$transaction(async (tx) => {
+  const updatedBlock = await prisma.$transaction(async (tx) => {
     const current = await tx.block.findFirst({
       where: { id: blockId, deletedAt: null },
     });
@@ -512,6 +526,17 @@ export async function updateBlock(
 
     return serializeBlock(updated);
   });
+
+  sseHub.broadcastToPage(updatedBlock.pageId, 'block:updated', {
+    pageId: updatedBlock.pageId,
+    blockId: updatedBlock.id,
+    version: updatedBlock.version,
+    actorId: actor.id,
+    actorUsername: actor.username,
+    timestamp: new Date().toISOString(),
+  });
+
+  return updatedBlock;
 }
 
 export async function moveBlock(
@@ -580,7 +605,7 @@ export async function moveBlock(
     }
   }
 
-  return prisma.$transaction(async (tx) => {
+  const moveResult = await prisma.$transaction(async (tx) => {
     // 1. Acquire deterministic page-level tree structure lock(s) to prevent concurrent cycles & subtree races
     await lockPageTreesSorted(tx, [existing.pageId, targetPageId]);
 
@@ -722,8 +747,44 @@ export async function moveBlock(
       },
     });
 
-    return serializeBlock(updated);
+    return {
+      sourcePageId: current.pageId,
+      block: serializeBlock(updated),
+    };
   });
+
+  const nowIso = new Date().toISOString();
+  if (moveResult.sourcePageId === moveResult.block.pageId) {
+    sseHub.broadcastToPage(moveResult.block.pageId, 'block:moved', {
+      pageId: moveResult.block.pageId,
+      blockId: moveResult.block.id,
+      parentId: moveResult.block.parentId,
+      version: moveResult.block.version,
+      actorId: actor.id,
+      actorUsername: actor.username,
+      timestamp: nowIso,
+    });
+  } else {
+    // Isolated cross-page notifications: never leak destination info to source or source info to destination
+    sseHub.broadcastToPage(moveResult.sourcePageId, 'block:moved_out', {
+      pageId: moveResult.sourcePageId,
+      blockId: moveResult.block.id,
+      actorId: actor.id,
+      actorUsername: actor.username,
+      timestamp: nowIso,
+    });
+    sseHub.broadcastToPage(moveResult.block.pageId, 'block:moved_in', {
+      pageId: moveResult.block.pageId,
+      blockId: moveResult.block.id,
+      parentId: moveResult.block.parentId,
+      version: moveResult.block.version,
+      actorId: actor.id,
+      actorUsername: actor.username,
+      timestamp: nowIso,
+    });
+  }
+
+  return moveResult.block;
 }
 
 export async function softDeleteBlock(blockId: string, actor: SafeUser, expectedVersion: number) {
@@ -751,7 +812,7 @@ export async function softDeleteBlock(blockId: string, actor: SafeUser, expected
     throw new AppError(403, 'FORBIDDEN', 'You do not have permission to delete this block.');
   }
 
-  return prisma.$transaction(async (tx) => {
+  const deleteResult = await prisma.$transaction(async (tx) => {
     await lockPageTreesSorted(tx, [existing.pageId]);
 
     const current = await tx.block.findFirst({
@@ -840,6 +901,18 @@ export async function softDeleteBlock(blockId: string, actor: SafeUser, expected
       deletedCount: activeSubtree.length,
     };
   });
+
+  sseHub.broadcastToPage(existing.pageId, 'block:deleted', {
+    pageId: existing.pageId,
+    blockId: deleteResult.id,
+    version: deleteResult.version,
+    deletedCount: deleteResult.deletedCount,
+    actorId: actor.id,
+    actorUsername: actor.username,
+    timestamp: new Date().toISOString(),
+  });
+
+  return deleteResult;
 }
 
 export async function listTrashBlocks(pageId: string) {
@@ -926,7 +999,7 @@ export async function restoreBlock(blockId: string, actor: SafeUser, expectedVer
     );
   }
 
-  return prisma.$transaction(async (tx) => {
+  const restoreResult = await prisma.$transaction(async (tx) => {
     await lockPageTreesSorted(tx, [existing.pageId]);
 
     const current = await tx.block.findUnique({
@@ -1042,6 +1115,19 @@ export async function restoreBlock(blockId: string, actor: SafeUser, expectedVer
       restoredCount: restorableSubtree.length,
     };
   });
+
+  sseHub.broadcastToPage(restoreResult.pageId, 'block:restored', {
+    pageId: restoreResult.pageId,
+    blockId: restoreResult.id,
+    parentId: restoreResult.parentId,
+    version: restoreResult.version,
+    restoredCount: restoreResult.restoredCount,
+    actorId: actor.id,
+    actorUsername: actor.username,
+    timestamp: new Date().toISOString(),
+  });
+
+  return restoreResult;
 }
 
 function extractSnapshotPageId(snapshot: Prisma.JsonValue | null): string | null {

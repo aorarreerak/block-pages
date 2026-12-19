@@ -12,6 +12,8 @@ import { publicPagesRouter } from './modules/pages/publicPages.routes';
 import { pageBlocksRouter } from './modules/blocks/pageBlocks.routes';
 import { blocksRouter } from './modules/blocks/blocks.routes';
 import { uploadsRouter } from './modules/uploads/uploads.routes';
+import { searchRouter } from './modules/search/search.routes';
+import { pageEventsRouter } from './modules/realtime/realtime.routes';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
 
 export function createApp() {
@@ -36,10 +38,12 @@ export function createApp() {
   app.use('/api/auth', authRouter);
   app.use('/api/admin/users', adminUsersRouter);
   app.use('/api/pages/:pageId/blocks', pageBlocksRouter);
+  app.use('/api/pages/:pageId/events', pageEventsRouter);
   app.use('/api/pages', pagesRouter);
   app.use('/api/public/pages', publicPagesRouter);
   app.use('/api/blocks', blocksRouter);
   app.use('/api/uploads', uploadsRouter);
+  app.use('/api/search', searchRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

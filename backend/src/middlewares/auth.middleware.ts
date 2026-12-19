@@ -37,7 +37,10 @@ async function resolveUserFromToken(token: string) {
     );
   }
 
-  return toSafeUser(user);
+  return {
+    user: toSafeUser(user),
+    tokenExpMs: payload.exp ? payload.exp * 1000 : undefined,
+  };
 }
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
@@ -47,7 +50,9 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       throw new AppError(401, 'UNAUTHORIZED', 'Authentication token is required.');
     }
 
-    req.user = await resolveUserFromToken(token);
+    const resolved = await resolveUserFromToken(token);
+    req.user = resolved.user;
+    req.tokenExpMs = resolved.tokenExpMs;
     return next();
   } catch (err) {
     return next(err);
@@ -61,7 +66,9 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
       return next();
     }
 
-    req.user = await resolveUserFromToken(token);
+    const resolved = await resolveUserFromToken(token);
+    req.user = resolved.user;
+    req.tokenExpMs = resolved.tokenExpMs;
     return next();
   } catch (err) {
     return next(err);

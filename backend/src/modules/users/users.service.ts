@@ -1,5 +1,6 @@
 import { Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import { sseHub } from '../realtime/sseHub';
 import { AppError } from '../../utils/appError';
 import { SAFE_USER_SELECT, toSafeUser } from '../../utils/userSerializer';
 import { ListUsersQuery, UpdateUserInput } from './users.schema';
@@ -83,7 +84,7 @@ export async function setUserActiveStatus(
   isActive: boolean,
   actorUserId: string
 ) {
-  return prisma.$transaction(async (tx) => {
+  const updatedUser = await prisma.$transaction(async (tx) => {
     const target = await tx.user.findFirst({
       where: { id: targetUserId, deletedAt: null },
     });
@@ -107,6 +108,12 @@ export async function setUserActiveStatus(
 
     return toSafeUser(updated);
   });
+
+  if (!isActive) {
+    sseHub.disconnectUserAllPages(targetUserId, 'USER_DEACTIVATED');
+  }
+
+  return updatedUser;
 }
 
 export async function updateUser(
@@ -161,6 +168,11 @@ export async function updateUser(
       });
 
       return toSafeUser(updated);
+    }).then((user) => {
+      if (input.isActive === false) {
+        sseHub.disconnectUserAllPages(targetUserId, 'USER_DEACTIVATED');
+      }
+      return user;
     });
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -175,7 +187,7 @@ export async function softDeleteUser(targetUserId: string, actorUserId: string) 
     throw new AppError(400, 'CANNOT_DELETE_SELF', 'You cannot delete your own account.');
   }
 
-  return prisma.$transaction(async (tx) => {
+  const deletedUser = await prisma.$transaction(async (tx) => {
     const target = await tx.user.findFirst({
       where: { id: targetUserId, deletedAt: null },
     });
@@ -202,4 +214,8 @@ export async function softDeleteUser(targetUserId: string, actorUserId: string) 
 
     return deleted;
   });
+
+  sseHub.disconnectUserAllPages(targetUserId, 'USER_DELETED');
+
+  return deletedUser;
 }

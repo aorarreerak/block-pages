@@ -5,6 +5,7 @@ import { env } from '../config/env';
 export interface JwtPayload {
   sub: string;
   role: UserRole;
+  exp?: number;
 }
 
 export function signAccessToken(payload: JwtPayload, expiresIn?: SignOptions['expiresIn']): string {
@@ -23,5 +24,6 @@ export function verifyAccessToken(token: string): JwtPayload {
   return {
     sub: decoded.sub,
     role: decoded.role as UserRole,
+    exp: typeof decoded.exp === 'number' ? decoded.exp : undefined,
   };
 }
