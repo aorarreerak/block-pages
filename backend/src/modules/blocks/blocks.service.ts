@@ -1,4 +1,4 @@
-import { Block, BlockType, Prisma, RevisionAction } from '@prisma/client';
+import { Block, BlockType, Prisma, RevisionAction, UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { resolveEffectivePageRole } from '../../middlewares/pagePermission.middleware';
 import { SafeUser } from '../../types/express';
@@ -6,12 +6,14 @@ import { AppError } from '../../utils/appError';
 import {
   computeInsertSortOrder,
   computeRestoreSortOrder,
+  lockPageTreesSorted,
   lockSiblingContainer,
   lockSiblingContainersSorted,
 } from '../../utils/ordering';
 import {
   CreateBlockInput,
   extractSearchText,
+  ListRevisionsQuery,
   MoveBlockInput,
   UpdateBlockInput,
   validateBlockDataByType,
@@ -72,10 +74,6 @@ function buildRevisionSnapshot(
   } as Prisma.InputJsonValue;
 }
 
-/**
- * Validates parentId (when non-null) and returns the number of TOGGLE ancestors
- * in the chain [parent, parent.parent, ...].
- */
 async function getValidatedAncestorToggleDepth(
   tx: Prisma.TransactionClient,
   pageId: string,
@@ -155,10 +153,6 @@ async function getValidatedAncestorToggleDepth(
   return ancestorToggleDepth;
 }
 
-/**
- * Validates that parentId (when provided) refers to an active TOGGLE block in the same page,
- * has no circular ancestor chain, and does not exceed MAX_TOGGLE_DEPTH (3 toggle levels).
- */
 export async function validateParentAndDepth(
   tx: Prisma.TransactionClient,
   pageId: string,
@@ -242,26 +236,67 @@ async function fetchRestorableSubtree(
   `;
 }
 
-async function resolveImageAssetIfReferenced(
+/**
+ * Enforces upload-only image policy:
+ * - Image block MUST reference a genuine UploadedAsset record stored in uploaded_assets.
+ * - Arbitrary external URLs are rejected (400 IMAGE_NOT_UPLOADED).
+ * - Actor must be the uploader, a SUPER_ADMIN, or updating an existing block that already
+ *   references the same asset (so Editors can edit alt/caption on an Owner's image block).
+ */
+async function resolveVerifiedImageAsset(
   tx: Prisma.TransactionClient,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  actor: SafeUser,
+  existingBlock?: Block
 ): Promise<Record<string, unknown>> {
-  if (typeof data.assetId !== 'string') {
-    return data;
-  }
+  const assetId = typeof data.assetId === 'string' ? data.assetId : undefined;
+  const url = typeof data.url === 'string' ? data.url : undefined;
 
-  const asset = await tx.uploadedAsset.findUnique({
-    where: { id: data.assetId },
-    select: { id: true, url: true },
-  });
+  const asset = assetId
+    ? await tx.uploadedAsset.findUnique({ where: { id: assetId } })
+    : url
+      ? await tx.uploadedAsset.findUnique({ where: { url } })
+      : null;
 
   if (!asset) {
-    throw new AppError(400, 'INVALID_ASSET_REFERENCE', 'Referenced uploaded image asset not found.');
+    throw new AppError(
+      400,
+      'IMAGE_NOT_UPLOADED',
+      'Image must be uploaded through the system (/api/uploads/images). External URLs are not allowed.'
+    );
+  }
+
+  if (url && asset.url !== url) {
+    throw new AppError(
+      400,
+      'INVALID_ASSET_REFERENCE',
+      'Provided image url does not match the referenced uploaded asset.'
+    );
+  }
+
+  const isExistingSameAsset = (() => {
+    if (!existingBlock || existingBlock.type !== BlockType.IMAGE) return false;
+    const prev = (existingBlock.data ?? {}) as Record<string, unknown>;
+    return prev.assetId === asset.id || prev.url === asset.url;
+  })();
+
+  if (
+    asset.uploadedById !== actor.id &&
+    actor.role !== UserRole.SUPER_ADMIN &&
+    !isExistingSameAsset
+  ) {
+    throw new AppError(
+      403,
+      'UNAUTHORIZED_ASSET_REFERENCE',
+      'You are not authorized to reference an image asset uploaded by another user.'
+    );
   }
 
   return {
-    ...data,
+    assetId: asset.id,
     url: asset.url,
+    alt: typeof data.alt === 'string' ? data.alt : '',
+    caption: typeof data.caption === 'string' ? data.caption : '',
   };
 }
 
@@ -285,7 +320,7 @@ export async function createBlock(
     await validateParentAndDepth(tx, pageId, parentId, input.type);
 
     if (input.type === BlockType.IMAGE) {
-      validatedData = await resolveImageAssetIfReferenced(tx, validatedData);
+      validatedData = await resolveVerifiedImageAsset(tx, validatedData, actor);
     }
 
     await lockSiblingContainer(tx, pageId, parentId);
@@ -421,20 +456,18 @@ export async function updateBlock(
       throw new AppError(404, 'BLOCK_NOT_FOUND', 'Block not found.');
     }
 
-    if (existing.type === BlockType.IMAGE) {
-      validatedData = await resolveImageAssetIfReferenced(tx, validatedData);
+    if (current.type === BlockType.IMAGE) {
+      validatedData = await resolveVerifiedImageAsset(tx, validatedData, actor, current);
     }
 
     const searchText = extractSearchText(current.type, validatedData);
 
-    const whereClause: Prisma.BlockWhereInput = {
-      id: blockId,
-      deletedAt: null,
-      ...(input.version !== undefined ? { version: input.version } : {}),
-    };
-
     const result = await tx.block.updateMany({
-      where: whereClause,
+      where: {
+        id: blockId,
+        version: input.version,
+        deletedAt: null,
+      },
       data: {
         data: validatedData as Prisma.InputJsonValue,
         searchText,
@@ -507,7 +540,6 @@ export async function moveBlock(
     throw new AppError(404, 'BLOCK_NOT_FOUND', 'Block not found.');
   }
 
-  // 1. Check edit permission on Source Page
   const sourceRole = await resolveEffectivePageRole(
     existing.page.id,
     existing.page.ownerId,
@@ -522,7 +554,6 @@ export async function moveBlock(
   const targetPageId = input.targetPageId ?? existing.pageId;
   const isCrossPage = targetPageId !== existing.pageId;
 
-  // 2. Check edit permission on Destination Page (if cross-page move)
   if (isCrossPage) {
     const targetPage = await prisma.page.findUnique({
       where: { id: targetPageId },
@@ -549,16 +580,10 @@ export async function moveBlock(
     }
   }
 
-  // If moving across pages and targetParentId is omitted, default to root (null).
-  // If staying on same page and targetParentId is omitted, keep existing.parentId.
-  const targetParentId =
-    input.targetParentId !== undefined
-      ? input.targetParentId
-      : isCrossPage
-        ? null
-        : existing.parentId;
-
   return prisma.$transaction(async (tx) => {
+    // 1. Acquire deterministic page-level tree structure lock(s) to prevent concurrent cycles & subtree races
+    await lockPageTreesSorted(tx, [existing.pageId, targetPageId]);
+
     const current = await tx.block.findFirst({
       where: { id: blockId, deletedAt: null },
     });
@@ -567,13 +592,21 @@ export async function moveBlock(
       throw new AppError(404, 'BLOCK_NOT_FOUND', 'Block not found.');
     }
 
-    // 3. Acquire advisory locks on source & destination sibling containers in deterministic sorted order
+    // Re-evaluate targetParentId against latest committed current state
+    const targetParentId =
+      input.targetParentId !== undefined
+        ? input.targetParentId
+        : targetPageId !== current.pageId
+          ? null
+          : current.parentId;
+
+    // 2. Acquire deterministic sibling container locks for ordering consistency
     await lockSiblingContainersSorted(tx, [
       { pageId: current.pageId, parentId: current.parentId },
       { pageId: targetPageId, parentId: targetParentId },
     ]);
 
-    // 4. Fetch entire subtree (for cycle prevention, max toggle depth, and atomic cross-page update)
+    // 3. Cycle prevention & subtree depth check under tree lock
     const subtree = await fetchSubtreeAll(tx, blockId);
     const subtreeIdSet = new Set(subtree.map((row) => row.id));
 
@@ -585,7 +618,6 @@ export async function moveBlock(
       );
     }
 
-    // 5. Validate destination parent & total toggle nesting depth after move
     const destinationAncestorToggleDepth = await getValidatedAncestorToggleDepth(
       tx,
       targetPageId,
@@ -607,7 +639,7 @@ export async function moveBlock(
       );
     }
 
-    // 6. Compute new fractional sortOrder (excluding the moving block itself)
+    // 4. Compute fractional sortOrder
     let newSortOrder: Prisma.Decimal;
     try {
       const orderResult = await computeInsertSortOrder(tx, {
@@ -630,15 +662,13 @@ export async function moveBlock(
       throw err;
     }
 
-    // 7. Update moved root block (with optional optimistic locking)
-    const whereClause: Prisma.BlockWhereInput = {
-      id: blockId,
-      deletedAt: null,
-      ...(input.version !== undefined ? { version: input.version } : {}),
-    };
-
+    // 5. Atomic optimistic lock check & update
     const updateResult = await tx.block.updateMany({
-      where: whereClause,
+      where: {
+        id: blockId,
+        version: input.version,
+        deletedAt: null,
+      },
       data: {
         pageId: targetPageId,
         parentId: targetParentId,
@@ -667,8 +697,7 @@ export async function moveBlock(
       );
     }
 
-    // 8. If cross-page move, atomically update pageId for all descendants in the subtree
-    if (isCrossPage) {
+    if (targetPageId !== current.pageId) {
       const descendantIds = subtree.map((row) => row.id).filter((id) => id !== blockId);
       if (descendantIds.length > 0) {
         await tx.block.updateMany({
@@ -697,7 +726,7 @@ export async function moveBlock(
   });
 }
 
-export async function softDeleteBlock(blockId: string, actor: SafeUser) {
+export async function softDeleteBlock(blockId: string, actor: SafeUser, expectedVersion: number) {
   const existing = await prisma.block.findFirst({
     where: { id: blockId, deletedAt: null },
     include: {
@@ -723,6 +752,8 @@ export async function softDeleteBlock(blockId: string, actor: SafeUser) {
   }
 
   return prisma.$transaction(async (tx) => {
+    await lockPageTreesSorted(tx, [existing.pageId]);
+
     const current = await tx.block.findFirst({
       where: { id: blockId, deletedAt: null },
     });
@@ -733,13 +764,47 @@ export async function softDeleteBlock(blockId: string, actor: SafeUser) {
 
     await lockSiblingContainer(tx, current.pageId, current.parentId);
 
-    // Traverse ONLY active descendants so previously deleted children keep their own deletedRootId
     const activeSubtree = await fetchActiveSubtree(tx, blockId);
     const activeDescendantIds = activeSubtree
       .map((row) => row.id)
       .filter((id) => id !== blockId);
 
     const now = new Date();
+
+    // Atomic optimistic lock on root block FIRST so descendants are untouched on conflict
+    const rootUpdate = await tx.block.updateMany({
+      where: {
+        id: blockId,
+        version: expectedVersion,
+        deletedAt: null,
+      },
+      data: {
+        deletedAt: now,
+        deletedById: actor.id,
+        deletedRootId: blockId,
+        updatedById: actor.id,
+        version: { increment: 1 },
+      },
+    });
+
+    if (rootUpdate.count === 0) {
+      const latest = await tx.block.findFirst({
+        where: { id: blockId, deletedAt: null },
+        select: { version: true },
+      });
+      if (!latest) {
+        throw new AppError(404, 'BLOCK_NOT_FOUND', 'Block not found.');
+      }
+      throw new AppError(
+        409,
+        'VERSION_CONFLICT',
+        'Block was modified by another user. Please refresh and retry.',
+        {
+          expectedVersion,
+          currentVersion: latest.version,
+        }
+      );
+    }
 
     if (activeDescendantIds.length > 0) {
       await tx.block.updateMany({
@@ -752,15 +817,8 @@ export async function softDeleteBlock(blockId: string, actor: SafeUser) {
       });
     }
 
-    const deletedRoot = await tx.block.update({
+    const deletedRoot = await tx.block.findUniqueOrThrow({
       where: { id: blockId },
-      data: {
-        deletedAt: now,
-        deletedById: actor.id,
-        deletedRootId: blockId,
-        updatedById: actor.id,
-        version: { increment: 1 },
-      },
     });
 
     await tx.blockRevision.create({
@@ -776,6 +834,7 @@ export async function softDeleteBlock(blockId: string, actor: SafeUser) {
 
     return {
       id: deletedRoot.id,
+      version: deletedRoot.version,
       deletedAt: deletedRoot.deletedAt,
       restorableUntil: new Date(now.getTime() + RESTORE_WINDOW_MS),
       deletedCount: activeSubtree.length,
@@ -821,7 +880,7 @@ export async function listTrashBlocks(pageId: string) {
     }));
 }
 
-export async function restoreBlock(blockId: string, actor: SafeUser) {
+export async function restoreBlock(blockId: string, actor: SafeUser, expectedVersion: number) {
   const existing = await prisma.block.findUnique({
     where: { id: blockId },
     include: {
@@ -868,6 +927,8 @@ export async function restoreBlock(blockId: string, actor: SafeUser) {
   }
 
   return prisma.$transaction(async (tx) => {
+    await lockPageTreesSorted(tx, [existing.pageId]);
+
     const current = await tx.block.findUnique({
       where: { id: blockId },
     });
@@ -876,7 +937,6 @@ export async function restoreBlock(blockId: string, actor: SafeUser) {
       throw new AppError(400, 'BLOCK_NOT_DELETED', 'Block is already active or unavailable.');
     }
 
-    // 1. Validate original parent is still active & valid
     const parentToggleDepth = await getValidatedAncestorToggleDepth(
       tx,
       current.pageId,
@@ -884,7 +944,6 @@ export async function restoreBlock(blockId: string, actor: SafeUser) {
       { unavailableErrorCode: 'PARENT_UNAVAILABLE' }
     );
 
-    // 2. Fetch ONLY descendants deleted in the same delete batch (matching deletedRootId)
     const restorableSubtree = await fetchRestorableSubtree(tx, blockId);
     let subtreeMaxToggleDepth = 0;
     for (const row of restorableSubtree) {
@@ -901,7 +960,6 @@ export async function restoreBlock(blockId: string, actor: SafeUser) {
       );
     }
 
-    // 3. Lock target sibling container & resolve collision-safe sortOrder
     await lockSiblingContainer(tx, current.pageId, current.parentId);
 
     const { sortOrder: restoredSortOrder } = await computeRestoreSortOrder(tx, {
@@ -909,6 +967,45 @@ export async function restoreBlock(blockId: string, actor: SafeUser) {
       parentId: current.parentId,
       originalSortOrder: current.sortOrder,
     });
+
+    // Atomic optimistic lock on root block FIRST
+    const rootRestore = await tx.block.updateMany({
+      where: {
+        id: blockId,
+        version: expectedVersion,
+        deletedAt: { not: null },
+      },
+      data: {
+        deletedAt: null,
+        deletedById: null,
+        deletedRootId: null,
+        sortOrder: restoredSortOrder,
+        updatedById: actor.id,
+        version: { increment: 1 },
+      },
+    });
+
+    if (rootRestore.count === 0) {
+      const latest = await tx.block.findUnique({
+        where: { id: blockId },
+        select: { version: true, deletedAt: true },
+      });
+      if (!latest) {
+        throw new AppError(404, 'BLOCK_NOT_FOUND', 'Block not found.');
+      }
+      if (latest.deletedAt === null) {
+        throw new AppError(400, 'BLOCK_NOT_DELETED', 'Block was already restored.');
+      }
+      throw new AppError(
+        409,
+        'VERSION_CONFLICT',
+        'Block was modified by another user. Please refresh and retry.',
+        {
+          expectedVersion,
+          currentVersion: latest.version,
+        }
+      );
+    }
 
     const descendantIds = restorableSubtree
       .map((row) => row.id)
@@ -925,16 +1022,8 @@ export async function restoreBlock(blockId: string, actor: SafeUser) {
       });
     }
 
-    const restoredRoot = await tx.block.update({
+    const restoredRoot = await tx.block.findUniqueOrThrow({
       where: { id: blockId },
-      data: {
-        deletedAt: null,
-        deletedById: null,
-        deletedRootId: null,
-        sortOrder: restoredSortOrder,
-        updatedById: actor.id,
-        version: { increment: 1 },
-      },
     });
 
     await tx.blockRevision.create({
@@ -953,4 +1042,133 @@ export async function restoreBlock(blockId: string, actor: SafeUser) {
       restoredCount: restorableSubtree.length,
     };
   });
+}
+
+function extractSnapshotPageId(snapshot: Prisma.JsonValue | null): string | null {
+  if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)) {
+    const val = (snapshot as Record<string, unknown>).pageId;
+    return typeof val === 'string' ? val : null;
+  }
+  return null;
+}
+
+export async function listBlockRevisions(
+  blockId: string,
+  actor: SafeUser,
+  query: ListRevisionsQuery
+) {
+  // Include soft-deleted blocks so authorized users can inspect revision history of deleted blocks
+  const block = await prisma.block.findUnique({
+    where: { id: blockId },
+    include: {
+      page: {
+        select: { id: true, ownerId: true },
+      },
+    },
+  });
+
+  if (!block) {
+    throw new AppError(404, 'BLOCK_NOT_FOUND', 'Block not found.');
+  }
+
+  const effectiveRole = await resolveEffectivePageRole(
+    block.page.id,
+    block.page.ownerId,
+    actor.id,
+    actor.role
+  );
+
+  if (!effectiveRole) {
+    throw new AppError(
+      403,
+      'FORBIDDEN',
+      'You do not have permission to view revision history for this block.'
+    );
+  }
+
+  const allRevisions = await prisma.blockRevision.findMany({
+    where: { blockId },
+    orderBy: [{ createdAt: 'desc' }, { version: 'desc' }],
+    include: {
+      editedBy: {
+        select: { id: true, username: true },
+      },
+    },
+  });
+
+  // Determine authorization for any historical pages referenced by cross-page moves
+  const pageAccessCache = new Map<string, boolean>();
+  pageAccessCache.set(block.pageId, true);
+
+  const referencedPageIds = new Set<string>();
+  for (const rev of allRevisions) {
+    const beforePageId = extractSnapshotPageId(rev.beforeData);
+    const afterPageId = extractSnapshotPageId(rev.afterData);
+    if (beforePageId && beforePageId !== block.pageId) referencedPageIds.add(beforePageId);
+    if (afterPageId && afterPageId !== block.pageId) referencedPageIds.add(afterPageId);
+  }
+
+  if (actor.role === UserRole.SUPER_ADMIN) {
+    for (const pid of referencedPageIds) {
+      pageAccessCache.set(pid, true);
+    }
+  } else if (referencedPageIds.size > 0) {
+    const pages = await prisma.page.findMany({
+      where: { id: { in: Array.from(referencedPageIds) } },
+      select: { id: true, ownerId: true },
+    });
+
+    for (const p of pages) {
+      const role = await resolveEffectivePageRole(p.id, p.ownerId, actor.id, actor.role);
+      pageAccessCache.set(p.id, role !== null);
+    }
+    for (const pid of referencedPageIds) {
+      if (!pageAccessCache.has(pid)) {
+        pageAccessCache.set(pid, false);
+      }
+    }
+  }
+
+  // Filter & redact cross-page revisions to prevent information leakage from unauthorized source pages
+  const visibleRevisions = [];
+  for (const rev of allRevisions) {
+    const beforePageId = extractSnapshotPageId(rev.beforeData);
+    const afterPageId = extractSnapshotPageId(rev.afterData);
+
+    const canSeeAfter = afterPageId ? Boolean(pageAccessCache.get(afterPageId)) : true;
+    if (!canSeeAfter) {
+      // Revision occurred wholly inside an unauthorized source page -> exclude
+      continue;
+    }
+
+    const canSeeBefore = beforePageId ? Boolean(pageAccessCache.get(beforePageId)) : true;
+    const sanitizedBefore = canSeeBefore
+      ? rev.beforeData
+      : { redacted: true, reason: 'SOURCE_PAGE_UNAUTHORIZED' };
+
+    visibleRevisions.push({
+      id: rev.id,
+      blockId: rev.blockId,
+      version: rev.version,
+      action: rev.action,
+      beforeData: sanitizedBefore,
+      afterData: rev.afterData,
+      editedBy: rev.editedBy,
+      createdAt: rev.createdAt,
+    });
+  }
+
+  const total = visibleRevisions.length;
+  const start = (query.page - 1) * query.limit;
+  const items = visibleRevisions.slice(start, start + query.limit);
+
+  return {
+    items,
+    meta: {
+      page: query.page,
+      limit: query.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / query.limit)),
+    },
+  };
 }

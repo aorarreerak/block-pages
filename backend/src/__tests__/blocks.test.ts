@@ -637,7 +637,7 @@ describe('Block Engine Phase 4A: CRUD, Validation, Nesting & Ordering', () => {
         await request(app)
           .patch(`/api/blocks/${blockId}`)
           .set('Authorization', `Bearer ${outsiderToken}`)
-          .send({ data: { text: 'Hacked' } })
+          .send({ data: { text: 'Hacked' }, version: 1 })
       ).status
     ).toBe(403);
 
@@ -654,7 +654,7 @@ describe('Block Engine Phase 4A: CRUD, Validation, Nesting & Ordering', () => {
         await request(app)
           .patch(`/api/blocks/${blockId}`)
           .set('Authorization', `Bearer ${viewerToken}`)
-          .send({ data: { text: 'Viewer edit' } })
+          .send({ data: { text: 'Viewer edit' }, version: 1 })
       ).status
     ).toBe(403);
 
@@ -662,7 +662,7 @@ describe('Block Engine Phase 4A: CRUD, Validation, Nesting & Ordering', () => {
     const adminUpdate = await request(app)
       .patch(`/api/blocks/${blockId}`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ data: { text: 'Super Admin edit' } });
+      .send({ data: { text: 'Super Admin edit' }, version: 1 });
     expect(adminUpdate.status).toBe(200);
     expect(adminUpdate.body.data.data.text).toBe('Super Admin edit');
   });

@@ -36,15 +36,18 @@ export const postDataSchema = z
   })
   .strip();
 
-// 4. Image: url, alt, caption (+ optional assetId prepared for Phase 4C upload binding)
+// 4. Image: must reference an uploaded asset (by assetId or uploaded url), alt, caption
 export const imageDataSchema = z
   .object({
-    url: z.string().trim().url('Image url must be a valid URL.').max(1024),
+    url: z.string().trim().url('Image url must be a valid URL.').max(1024).optional(),
     alt: z.string().trim().max(255).default(''),
     caption: z.string().trim().max(500).default(''),
     assetId: z.string().uuid('Invalid asset ID format.').optional(),
   })
-  .strip();
+  .strip()
+  .refine((data) => Boolean(data.assetId || data.url), {
+    message: 'Image block requires either assetId or an uploaded image url.',
+  });
 
 // 5. Checklist: items [{ text, done }] max 50 items
 export const checklistItemSchema = z
@@ -87,7 +90,7 @@ export const createBlockBodySchema = z
 export const updateBlockBodySchema = z
   .object({
     data: z.record(z.unknown()),
-    version: z.number().int().min(1).optional(),
+    version: z.number().int().min(1, 'version must be a positive integer.'),
   })
   .strip();
 
@@ -98,16 +101,22 @@ export const moveBlockBodySchema = z
     position: z.enum(['top', 'bottom']).optional(),
     afterBlockId: z.string().uuid('Invalid afterBlockId format.').nullable().optional(),
     beforeBlockId: z.string().uuid('Invalid beforeBlockId format.').nullable().optional(),
-    version: z.number().int().min(1).optional(),
+    version: z.number().int().min(1, 'version must be a positive integer.'),
   })
   .strip()
   .refine((body) => !(body.afterBlockId && body.beforeBlockId), {
     message: 'Specify either afterBlockId or beforeBlockId, not both.',
   });
 
+export const listRevisionsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
 export type CreateBlockInput = z.infer<typeof createBlockBodySchema>;
 export type UpdateBlockInput = z.infer<typeof updateBlockBodySchema>;
 export type MoveBlockInput = z.infer<typeof moveBlockBodySchema>;
+export type ListRevisionsQuery = z.infer<typeof listRevisionsQuerySchema>;
 
 export function validateBlockDataByType(type: BlockType, rawData: unknown): Record<string, unknown> {
   switch (type) {

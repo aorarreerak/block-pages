@@ -1,15 +1,44 @@
 import { NextFunction, Request, Response } from 'express';
 import { sendSuccess } from '../../utils/apiResponse';
-import { CreateBlockInput, MoveBlockInput, UpdateBlockInput } from './blocks.schema';
+import { AppError } from '../../utils/appError';
+import {
+  CreateBlockInput,
+  ListRevisionsQuery,
+  MoveBlockInput,
+  UpdateBlockInput,
+} from './blocks.schema';
 import {
   createBlock,
   getBlockById,
+  listBlockRevisions,
   listTrashBlocks,
   moveBlock,
   restoreBlock,
   softDeleteBlock,
   updateBlock,
 } from './blocks.service';
+
+function parseRequiredVersion(req: Request): number {
+  const bodyVersion = req.body?.version;
+  if (typeof bodyVersion === 'number' && Number.isInteger(bodyVersion) && bodyVersion >= 1) {
+    return bodyVersion;
+  }
+
+  const ifMatch = req.headers['if-match'];
+  if (typeof ifMatch === 'string') {
+    const cleaned = ifMatch.trim().replace(/^W\//i, '').replace(/^"|"$/g, '');
+    const parsed = Number(cleaned);
+    if (Number.isInteger(parsed) && parsed >= 1) {
+      return parsed;
+    }
+  }
+
+  throw new AppError(
+    400,
+    'VERSION_REQUIRED',
+    'A positive integer version is required in request body or If-Match header for optimistic locking.'
+  );
+}
 
 export async function createBlockHandler(req: Request, res: Response, next: NextFunction) {
   try {
@@ -61,7 +90,8 @@ export async function moveBlockHandler(req: Request, res: Response, next: NextFu
 
 export async function deleteBlockHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await softDeleteBlock(req.params.id as string, req.user!);
+    const expectedVersion = parseRequiredVersion(req);
+    const result = await softDeleteBlock(req.params.id as string, req.user!, expectedVersion);
     return sendSuccess(res, result, 200);
   } catch (err) {
     return next(err);
@@ -79,8 +109,19 @@ export async function listTrashBlocksHandler(req: Request, res: Response, next: 
 
 export async function restoreBlockHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await restoreBlock(req.params.id as string, req.user!);
+    const expectedVersion = parseRequiredVersion(req);
+    const result = await restoreBlock(req.params.id as string, req.user!, expectedVersion);
     return sendSuccess(res, result, 200);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function listBlockRevisionsHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = res.locals.validatedQuery as ListRevisionsQuery;
+    const { items, meta } = await listBlockRevisions(req.params.id as string, req.user!, query);
+    return sendSuccess(res, items, 200, meta);
   } catch (err) {
     return next(err);
   }

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
+import multer from 'multer';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/appError';
 import { sendError } from '../utils/apiResponse';
@@ -16,6 +17,13 @@ export function errorHandler(
 ) {
   if (err instanceof AppError) {
     return sendError(res, err.statusCode, err.code, err.message, err.details);
+  }
+
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return sendError(res, 413, 'FILE_TOO_LARGE', 'Image file size must not exceed 5 MB.');
+    }
+    return sendError(res, 400, 'UPLOAD_ERROR', err.message);
   }
 
   if (err instanceof ZodError) {

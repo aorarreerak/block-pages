@@ -4,12 +4,14 @@ import { validate } from '../../middlewares/validate.middleware';
 import {
   deleteBlockHandler,
   getBlockByIdHandler,
+  listBlockRevisionsHandler,
   moveBlockHandler,
   restoreBlockHandler,
   updateBlockHandler,
 } from './blocks.controller';
 import {
   blockIdParamSchema,
+  listRevisionsQuerySchema,
   moveBlockBodySchema,
   updateBlockBodySchema,
 } from './blocks.schema';
@@ -38,4 +40,10 @@ blocksRouter.post(
   '/:id/restore',
   validate({ params: blockIdParamSchema }),
   restoreBlockHandler
+);
+
+blocksRouter.get(
+  '/:id/revisions',
+  validate({ params: blockIdParamSchema, query: listRevisionsQuerySchema }),
+  listBlockRevisionsHandler
 );

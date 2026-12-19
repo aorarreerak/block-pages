@@ -48,6 +48,22 @@ export async function lockSiblingContainersSorted(
 }
 
 /**
+ * Acquires page-level tree structure advisory locks in deterministic sorted order.
+ * Prevents concurrent structural mutations (e.g., mutual toggle moves creating a cycle,
+ * or concurrent move + delete/restore on overlapping subtrees) without deadlocks.
+ */
+export async function lockPageTreesSorted(
+  tx: Prisma.TransactionClient,
+  pageIds: string[]
+): Promise<void> {
+  const uniqueSortedKeys = Array.from(new Set(pageIds.map((id) => `tree-structure:${id}`))).sort();
+
+  for (const key of uniqueSortedKeys) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+  }
+}
+
+/**
  * Rebalances sortOrder values ONLY for active siblings under the given (pageId, parentId)
  * to spaced multiples of ORDER_STEP (1024, 2048, 3072, ...).
  */

@@ -78,22 +78,22 @@
 | `DELETE` | `/api/pages/:id/permissions/:userId` | Owner / Super Admin | ยกเลิกการแชร์ Page ให้ผู้ใช้ |
 | `GET` | `/api/public/pages/:slug` | Public | เปิดอ่าน Page ที่ Publish แล้วแบบ Read-only ผ่าน Public Slug (ไม่เปิดเผย Email, Permissions หรือข้อมูลภายใน; หาก Unpublish จะคืน `404`) |
 
-### 2.5 Block Management (Phase 4A–4B Implemented; Phase 4C Pending)
+### 2.5 Block Management (Phase 4A–4C — All Implemented)
 | Method | Endpoint | Auth / Permission | Status | Description |
 | :--- | :--- | :--- | :---: | :--- |
-| `POST` | `/api/pages/:pageId/blocks` | Owner / Editor / Super Admin | ✅ Phase 4A | สร้าง Block 6 ชนิด (`type`, `data`, `parentId?`, `position?: "top" \| "bottom"`, `afterBlockId?`, `beforeBlockId?`) พร้อม Sparse/Fractional Ordering และ Toggle Depth <= 3 |
+| `POST` | `/api/pages/:pageId/blocks` | Owner / Editor / Super Admin | ✅ Phase 4A | สร้าง Block 6 ชนิด (`type`, `data`, `parentId?`, `position?`, `afterBlockId?`, `beforeBlockId?`); `IMAGE` ต้องอ้างอิง Asset ที่อัปโหลดผ่านระบบเท่านั้น |
 | `GET` | `/api/blocks/:id` | Viewer+ / Super Admin | ✅ Phase 4A | อ่านข้อมูล Block รายตัวที่ยังไม่ถูกลบ |
-| `PATCH` | `/api/blocks/:id` | Owner / Editor / Super Admin | ✅ Phase 4A | แก้ไขข้อมูล `data` ของ Block (Validate ตามชนิดเดิม, รองรับ `version` Optimistic Lock และเพิ่ม `version + 1`) |
-| `POST` | `/api/blocks/:id/move` | Owner / Editor / Super Admin | ✅ Phase 4B | ย้ายลำดับ / ย้ายเข้า-ออก Toggle / ย้ายข้าม Page พร้อม Subtree (Cycle Prevention, Max Depth 3, Deadlock-free Advisory Lock, Atomic Cross-page `pageId`) |
-| `DELETE` | `/api/blocks/:id` | Owner / Editor / Super Admin | ✅ Phase 4B | Soft Delete Block พร้อม Active Descendants ทั้งหมด (บันทึก `deletedAt`, `deletedById`, `deletedRootId`) |
+| `PATCH` | `/api/blocks/:id` | Owner / Editor / Super Admin | ✅ Phase 4A/4C | แก้ไขข้อมูล `data` ของ Block (**บังคับส่ง `version`** -> `409 VERSION_CONFLICT` หากไม่ตรง) |
+| `POST` | `/api/blocks/:id/move` | Owner / Editor / Super Admin | ✅ Phase 4B/4C | ย้ายลำดับ / ย้ายเข้า-ออก Toggle / ย้ายข้าม Page พร้อม Subtree (**บังคับส่ง `version`**, Page Tree Lock ป้องกัน Concurrent Cycle) |
+| `DELETE` | `/api/blocks/:id` | Owner / Editor / Super Admin | ✅ Phase 4B/4C | Soft Delete Block พร้อม Active Descendants (**บังคับส่ง `version`** ใน body หรือ `If-Match` header) |
 | `GET` | `/api/pages/:pageId/blocks/trash` | Owner / Editor / Super Admin | ✅ Phase 4B | แสดงรายการ Deleted Root Blocks ที่กู้คืนได้ภายใน 7 วัน |
-| `POST` | `/api/blocks/:id/restore` | Owner / Editor / Super Admin | ✅ Phase 4B | กู้คืน Block (และลูกที่ถูกลบพร้อมกัน) กลับตำแหน่งเดิมภายใน 7 วัน (รองรับ Collision Fallback, ปฏิเสธเมื่อเกิน 7 วันด้วย `410`, ปฏิเสธเมื่อ Parent ถูกลบด้วย `409`) |
-| `GET` | `/api/blocks/:id/revisions` | Viewer+ / Super Admin | ⏳ Phase 4C | ดูประวัติการแก้ไขของ Block (ใครแก้, เมื่อไร, ก่อน/หลัง) |
+| `POST` | `/api/blocks/:id/restore` | Owner / Editor / Super Admin | ✅ Phase 4B/4C | กู้คืน Block กลับตำแหน่งเดิมภายใน 7 วัน (**บังคับส่ง `version`** ใน body หรือ `If-Match` header) |
+| `GET` | `/api/blocks/:id/revisions` | Viewer+ / Super Admin | ✅ Phase 4C | ดูประวัติการแก้ไขแบบ Pagination (รองรับ Block ที่ถูกลบ และ Redact/กรองประวัติจาก Source Page ที่ผู้ใช้ไม่มีสิทธิ์) |
 
-### 2.6 Image Upload (Phase 4)
-| Method | Endpoint | Auth | Description |
+### 2.6 Image Upload (Phase 4C — Implemented)
+| Method | Endpoint | Auth / Permission | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/api/uploads/images` | Required | อัปโหลดรูปภาพ (`jpg`/`png`/`webp`, <= 5 MB) ขึ้น Cloudinary คืน `{ id, url, mimeType, sizeBytes }` |
+| `POST` | `/api/uploads/images` | Page Edit (`EDITOR`+ / `SUPER_ADMIN`) | อัปโหลดรูปภาพ `multipart/form-data` (`file`, `pageId`) ตรวจ MIME + Magic Bytes (`jpg`/`png`/`webp`, <= 5 MB) ขึ้น Cloudinary และบันทึก Metadata ลง `uploaded_assets` |
 
 ### 2.7 Search (Phase 5)
 | Method | Endpoint | Auth | Description |

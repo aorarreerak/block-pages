@@ -11,6 +11,7 @@ import { pagesRouter } from './modules/pages/pages.routes';
 import { publicPagesRouter } from './modules/pages/publicPages.routes';
 import { pageBlocksRouter } from './modules/blocks/pageBlocks.routes';
 import { blocksRouter } from './modules/blocks/blocks.routes';
+import { uploadsRouter } from './modules/uploads/uploads.routes';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
 
 export function createApp() {
@@ -38,6 +39,7 @@ export function createApp() {
   app.use('/api/pages', pagesRouter);
   app.use('/api/public/pages', publicPagesRouter);
   app.use('/api/blocks', blocksRouter);
+  app.use('/api/uploads', uploadsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

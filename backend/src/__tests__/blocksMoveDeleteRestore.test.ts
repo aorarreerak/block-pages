@@ -96,7 +96,7 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     const moveMid = await request(app)
       .post(`/api/blocks/${b3.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ afterBlockId: b1.body.data.id });
+      .send({ afterBlockId: b1.body.data.id, version: 1 });
     expect(moveMid.status).toBe(200);
     expect(moveMid.body.data.version).toBe(2);
 
@@ -119,21 +119,21 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     const intoT1 = await request(app)
       .post(`/api/blocks/${b3.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetParentId: t1.body.data.id, position: 'top' });
+      .send({ targetParentId: t1.body.data.id, position: 'top', version: 2 });
     expect(intoT1.status).toBe(200);
     expect(intoT1.body.data.parentId).toBe(t1.body.data.id);
 
     const intoT2 = await request(app)
       .post(`/api/blocks/${b3.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetParentId: t2.body.data.id, position: 'bottom' });
+      .send({ targetParentId: t2.body.data.id, position: 'bottom', version: 3 });
     expect(intoT2.status).toBe(200);
     expect(intoT2.body.data.parentId).toBe(t2.body.data.id);
 
     const backToRoot = await request(app)
       .post(`/api/blocks/${b3.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetParentId: null, position: 'top' });
+      .send({ targetParentId: null, position: 'top', version: 4 });
     expect(backToRoot.status).toBe(200);
     expect(backToRoot.body.data.parentId).toBeNull();
 
@@ -169,21 +169,21 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     const forbiddenCross = await request(app)
       .post(`/api/blocks/${tRoot.body.data.id}/move`)
       .set('Authorization', `Bearer ${editorToken}`)
-      .send({ targetPageId: pageBId });
+      .send({ targetPageId: pageBId, version: 1 });
     expect(forbiddenCross.status).toBe(403);
 
     // Outsider -> 403
     const outsiderMove = await request(app)
       .post(`/api/blocks/${tRoot.body.data.id}/move`)
       .set('Authorization', `Bearer ${outsiderToken}`)
-      .send({ targetPageId: pageBId });
+      .send({ targetPageId: pageBId, version: 1 });
     expect(outsiderMove.status).toBe(403);
 
     // Owner moves subtree from Page A -> Page B
     const crossMove = await request(app)
       .post(`/api/blocks/${tRoot.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetPageId: pageBId, position: 'bottom' });
+      .send({ targetPageId: pageBId, position: 'bottom', version: 1 });
     expect(crossMove.status).toBe(200);
     expect(crossMove.body.data.pageId).toBe(pageBId);
 
@@ -228,7 +228,7 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     const selfCycle = await request(app)
       .post(`/api/blocks/${a1.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetParentId: a1.body.data.id });
+      .send({ targetParentId: a1.body.data.id, version: 1 });
     expect(selfCycle.status).toBe(400);
     expect(selfCycle.body.error.code).toBe('CIRCULAR_REFERENCE');
 
@@ -236,7 +236,7 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     const descCycle = await request(app)
       .post(`/api/blocks/${a1.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetParentId: a2.body.data.id });
+      .send({ targetParentId: a2.body.data.id, version: 1 });
     expect(descCycle.status).toBe(400);
     expect(descCycle.body.error.code).toBe('CIRCULAR_REFERENCE');
 
@@ -258,7 +258,7 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     const depthExceeded = await request(app)
       .post(`/api/blocks/${a1.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetParentId: b2.body.data.id });
+      .send({ targetParentId: b2.body.data.id, version: 1 });
     expect(depthExceeded.status).toBe(400);
     expect(depthExceeded.body.error.code).toBe('MAX_TOGGLE_DEPTH_EXCEEDED');
 
@@ -271,7 +271,7 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     const depth3Ok = await request(app)
       .post(`/api/blocks/${a1.body.data.id}/move`)
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ targetParentId: b1.body.data.id });
+      .send({ targetParentId: b1.body.data.id, version: 1 });
     expect(depth3Ok.status).toBe(200);
     expect(depth3Ok.body.data.parentId).toBe(b1.body.data.id);
   });
@@ -300,11 +300,11 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
       request(app)
         .post(`/api/blocks/${c1.body.data.id}/move`)
         .set('Authorization', `Bearer ${ownerToken}`)
-        .send({ targetParentId: t2.body.data.id, position: 'bottom' }),
+        .send({ targetParentId: t2.body.data.id, position: 'bottom', version: 1 }),
       request(app)
         .post(`/api/blocks/${c2.body.data.id}/move`)
         .set('Authorization', `Bearer ${ownerToken}`)
-        .send({ targetParentId: t1.body.data.id, position: 'bottom' }),
+        .send({ targetParentId: t1.body.data.id, position: 'bottom', version: 1 }),
       request(app)
         .post(`/api/pages/${pageAId}/blocks`)
         .set('Authorization', `Bearer ${ownerToken}`)
@@ -356,19 +356,22 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
         await request(app)
           .delete(`/api/blocks/${toggleId}`)
           .set('Authorization', `Bearer ${viewerToken}`)
+          .send({ version: 1 })
       ).status
     ).toBe(403);
 
     // 1. Delete childPreDeleted separately first
     const delPre = await request(app)
       .delete(`/api/blocks/${childPreDeleted.body.data.id}`)
-      .set('Authorization', `Bearer ${ownerToken}`);
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ version: 1 });
     expect(delPre.status).toBe(200);
 
     // 2. Delete parent toggle (cascades ONLY to active children)
     const delToggle = await request(app)
       .delete(`/api/blocks/${toggleId}`)
-      .set('Authorization', `Bearer ${ownerToken}`);
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ version: 1 });
     expect(delToggle.status).toBe(200);
     expect(delToggle.body.data.deletedCount).toBe(2); // toggle + childActive
 
@@ -390,7 +393,8 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     // Trying to restore childPreDeleted while its parent toggle is deleted -> 409 PARENT_UNAVAILABLE
     const restoreOrphan = await request(app)
       .post(`/api/blocks/${childPreDeleted.body.data.id}/restore`)
-      .set('Authorization', `Bearer ${ownerToken}`);
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ version: 2 });
     expect(restoreOrphan.status).toBe(409);
     expect(restoreOrphan.body.error.code).toBe('PARENT_UNAVAILABLE');
 
@@ -417,7 +421,8 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     // 3. Restore toggle -> succeeds with collision-safe sortOrder, restores childActive, does NOT restore childPreDeleted
     const restoreToggle = await request(app)
       .post(`/api/blocks/${toggleId}/restore`)
-      .set('Authorization', `Bearer ${ownerToken}`);
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ version: 2 });
     expect(restoreToggle.status).toBe(200);
     expect(restoreToggle.body.data.restoredCount).toBe(2);
     expect(restoreToggle.body.data.sortOrder).not.toBe(originalToggleOrder);
@@ -444,7 +449,8 @@ describe('Block Engine Phase 4B: Movement, Soft Delete & 7-Day Restore', () => {
     });
     const expiredRestore = await request(app)
       .post(`/api/blocks/${childPreDeleted.body.data.id}/restore`)
-      .set('Authorization', `Bearer ${ownerToken}`);
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ version: 2 });
     expect(expiredRestore.status).toBe(410);
     expect(expiredRestore.body.error.code).toBe('RESTORE_WINDOW_EXPIRED');
   });

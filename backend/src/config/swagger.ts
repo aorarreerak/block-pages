@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Block Pages API',
     version: '1.0.0',
     description:
-      'REST API for Block Pages (Phase 1–4B: Health, Auth, Admin Users, Pages, Sharing, Public Pages, Block CRUD/Ordering, Movement, Soft Delete & Restore).',
+      'REST API for Block Pages (Phase 1–4C: Health, Auth, Admin Users, Pages, Sharing, Public Pages, Block CRUD/Ordering/Move/Delete/Restore, Optimistic Locking, Revision History & Image Upload).',
   },
   servers: [{ url: '/api', description: 'API Base Path' }],
   components: {
@@ -563,17 +563,79 @@ export const openApiSpec = {
     '/blocks/{id}/restore': {
       post: {
         tags: ['Blocks'],
-        summary: 'Restore a soft-deleted block (and its subtree deleted together) within 7 days',
+        summary: 'Restore a soft-deleted block (and its subtree deleted together) within 7 days (requires version)',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['version'],
+                properties: {
+                  version: { type: 'integer', minimum: 1 },
+                },
+              },
+            },
+          },
+        },
         responses: {
           '200': { description: 'Block restored to original position (or collision-safe adjacent slot)' },
-          '400': { description: 'Block not deleted, not a delete root, or max depth exceeded' },
+          '400': { description: 'Block not deleted, not a delete root, missing version, or max depth exceeded' },
           '401': { description: 'Unauthorized' },
           '403': { description: 'Forbidden' },
           '404': { description: 'Block not found' },
-          '409': { description: 'Original parent toggle is deleted or unavailable' },
+          '409': { description: 'Version conflict or original parent toggle unavailable' },
           '410': { description: 'Restore window of 7 days has expired' },
+        },
+      },
+    },
+    '/blocks/{id}/revisions': {
+      get: {
+        tags: ['Blocks'],
+        summary: 'List paginated revision history of a block (includes soft-deleted blocks; redacts unauthorized cross-page source history)',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1, minimum: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, minimum: 1, maximum: 100 } },
+        ],
+        responses: {
+          '200': { description: 'Paginated block revision history' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Block not found' },
+        },
+      },
+    },
+    '/uploads/images': {
+      post: {
+        tags: ['Uploads'],
+        summary: 'Upload JPG/PNG/WebP image (<= 5 MB) to Cloudinary after MIME and magic-byte verification',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['file', 'pageId'],
+                properties: {
+                  file: { type: 'string', format: 'binary' },
+                  pageId: { type: 'string', format: 'uuid' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Image uploaded and asset metadata recorded' },
+          '400': { description: 'Invalid file type, spoofed signature, or missing pageId' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (page edit permission required)' },
+          '413': { description: 'File exceeds 5 MB limit' },
+          '503': { description: 'Cloudinary credentials not configured' },
         },
       },
     },
