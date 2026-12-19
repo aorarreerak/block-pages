@@ -26,6 +26,9 @@ describe('Health & OpenAPI endpoints', () => {
     expect(res.body.paths).toHaveProperty('/public/pages/{slug}');
     expect(res.body.paths).toHaveProperty('/pages/{pageId}/blocks');
     expect(res.body.paths).toHaveProperty('/blocks/{id}');
+    expect(res.body.paths).toHaveProperty('/blocks/{id}/move');
+    expect(res.body.paths).toHaveProperty('/pages/{pageId}/blocks/trash');
+    expect(res.body.paths).toHaveProperty('/blocks/{id}/restore');
   });
 
   it('returns 404 JSON for unknown routes', async () => {

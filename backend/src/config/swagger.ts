@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Block Pages API',
     version: '1.0.0',
     description:
-      'REST API for Block Pages (Phase 1–4A: Health, Auth, Admin Users, Pages, Sharing, Public Pages & Block CRUD/Ordering).',
+      'REST API for Block Pages (Phase 1–4B: Health, Auth, Admin Users, Pages, Sharing, Public Pages, Block CRUD/Ordering, Movement, Soft Delete & Restore).',
   },
   servers: [{ url: '/api', description: 'API Base Path' }],
   components: {
@@ -497,6 +497,83 @@ export const openApiSpec = {
           '403': { description: 'Forbidden' },
           '404': { description: 'Block not found' },
           '409': { description: 'Version conflict (optimistic lock mismatch)' },
+        },
+      },
+      delete: {
+        tags: ['Blocks'],
+        summary: 'Soft delete a block along with all its active descendants (restorable within 7 days)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Block and active descendants soft deleted' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Block not found' },
+        },
+      },
+    },
+    '/blocks/{id}/move': {
+      post: {
+        tags: ['Blocks'],
+        summary: 'Move block (reorder, move into/out of toggle, or move across pages with subtree)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  targetPageId: { type: 'string', format: 'uuid' },
+                  targetParentId: { type: 'string', format: 'uuid', nullable: true },
+                  position: { type: 'string', enum: ['top', 'bottom'] },
+                  afterBlockId: { type: 'string', format: 'uuid', nullable: true },
+                  beforeBlockId: { type: 'string', format: 'uuid', nullable: true },
+                  version: { type: 'integer', minimum: 1 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Block moved' },
+          '400': { description: 'Circular reference, max toggle depth exceeded, invalid parent or anchor' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden on source or destination page' },
+          '404': { description: 'Block, destination page, or parent not found' },
+          '409': { description: 'Version conflict' },
+        },
+      },
+    },
+    '/pages/{pageId}/blocks/trash': {
+      get: {
+        tags: ['Blocks'],
+        summary: 'List soft-deleted root blocks within the 7-day restore window',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'pageId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'List of restorable deleted blocks' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Page not found' },
+        },
+      },
+    },
+    '/blocks/{id}/restore': {
+      post: {
+        tags: ['Blocks'],
+        summary: 'Restore a soft-deleted block (and its subtree deleted together) within 7 days',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Block restored to original position (or collision-safe adjacent slot)' },
+          '400': { description: 'Block not deleted, not a delete root, or max depth exceeded' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Block not found' },
+          '409': { description: 'Original parent toggle is deleted or unavailable' },
+          '410': { description: 'Restore window of 7 days has expired' },
         },
       },
     },

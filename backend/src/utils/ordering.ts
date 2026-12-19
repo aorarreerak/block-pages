@@ -13,6 +13,10 @@ export interface ComputeOrderResult {
   rebalanced: boolean;
 }
 
+function makeContainerLockKey(pageId: string, parentId: string | null): string {
+  return `block-order:${pageId}:${parentId ?? 'root'}`;
+}
+
 /**
  * Acquires a PostgreSQL transaction-scoped advisory lock for a specific (pageId, parentId)
  * sibling list so concurrent inserts/moves in the same container cannot collide on sortOrder.
@@ -22,8 +26,25 @@ export async function lockSiblingContainer(
   pageId: string,
   parentId: string | null
 ): Promise<void> {
-  const lockKey = `block-order:${pageId}:${parentId ?? 'root'}`;
+  const lockKey = makeContainerLockKey(pageId, parentId);
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+}
+
+/**
+ * Acquires advisory locks for one or more (pageId, parentId) containers in deterministic
+ * lexicographical order to prevent deadlocks during cross-parent or cross-page moves.
+ */
+export async function lockSiblingContainersSorted(
+  tx: Prisma.TransactionClient,
+  containers: Array<{ pageId: string; parentId: string | null }>
+): Promise<void> {
+  const uniqueSortedKeys = Array.from(
+    new Set(containers.map((c) => makeContainerLockKey(c.pageId, c.parentId)))
+  ).sort();
+
+  for (const key of uniqueSortedKeys) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+  }
 }
 
 /**
@@ -33,13 +54,15 @@ export async function lockSiblingContainer(
 export async function rebalanceSiblings(
   tx: Prisma.TransactionClient,
   pageId: string,
-  parentId: string | null
+  parentId: string | null,
+  excludeBlockId?: string
 ): Promise<SiblingOrder[]> {
   const siblings = await tx.block.findMany({
     where: {
       pageId,
       parentId,
       deletedAt: null,
+      ...(excludeBlockId ? { id: { not: excludeBlockId } } : {}),
     },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     select: { id: true },
@@ -59,7 +82,7 @@ export async function rebalanceSiblings(
 }
 
 /**
- * Computes a sparse/fractional sortOrder for inserting a block at:
+ * Computes a sparse/fractional sortOrder for inserting or moving a block at:
  * - top (first)
  * - bottom (last, default)
  * - after a specific sibling (afterBlockId)
@@ -76,21 +99,33 @@ export async function computeInsertSortOrder(
     position?: 'top' | 'bottom';
     afterBlockId?: string | null;
     beforeBlockId?: string | null;
+    excludeBlockId?: string;
   }
 ): Promise<ComputeOrderResult> {
-  const { pageId, parentId, position = 'bottom', afterBlockId, beforeBlockId } = params;
+  const {
+    pageId,
+    parentId,
+    position = 'bottom',
+    afterBlockId,
+    beforeBlockId,
+    excludeBlockId,
+  } = params;
 
   let siblings = await tx.block.findMany({
     where: {
       pageId,
       parentId,
       deletedAt: null,
+      ...(excludeBlockId ? { id: { not: excludeBlockId } } : {}),
     },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     select: { id: true, sortOrder: true },
   });
 
   if (siblings.length === 0) {
+    if (afterBlockId || beforeBlockId) {
+      throw new Error('ANCHOR_NOT_FOUND');
+    }
     return { sortOrder: ORDER_STEP, rebalanced: false };
   }
 
@@ -100,7 +135,6 @@ export async function computeInsertSortOrder(
       throw new Error('ANCHOR_NOT_FOUND');
     }
 
-    // Inserting after the last sibling
     if (idx === siblings.length - 1) {
       return {
         sortOrder: siblings[idx].sortOrder.plus(ORDER_STEP),
@@ -113,7 +147,7 @@ export async function computeInsertSortOrder(
     const gap = next.minus(prev);
 
     if (gap.lte(MIN_ORDER_GAP)) {
-      siblings = await rebalanceSiblings(tx, pageId, parentId);
+      siblings = await rebalanceSiblings(tx, pageId, parentId, excludeBlockId);
       const newPrev = siblings[idx].sortOrder;
       const newNext = siblings[idx + 1].sortOrder;
       return {
@@ -134,7 +168,6 @@ export async function computeInsertSortOrder(
       throw new Error('ANCHOR_NOT_FOUND');
     }
 
-    // Inserting before the first sibling
     if (idx === 0) {
       return {
         sortOrder: siblings[0].sortOrder.minus(ORDER_STEP),
@@ -147,7 +180,7 @@ export async function computeInsertSortOrder(
     const gap = next.minus(prev);
 
     if (gap.lte(MIN_ORDER_GAP)) {
-      siblings = await rebalanceSiblings(tx, pageId, parentId);
+      siblings = await rebalanceSiblings(tx, pageId, parentId, excludeBlockId);
       const newPrev = siblings[idx - 1].sortOrder;
       const newNext = siblings[idx].sortOrder;
       return {
@@ -169,9 +202,46 @@ export async function computeInsertSortOrder(
     };
   }
 
-  // Default: bottom
   return {
     sortOrder: siblings[siblings.length - 1].sortOrder.plus(ORDER_STEP),
     rebalanced: false,
   };
+}
+
+/**
+ * Resolves the sortOrder when restoring a soft-deleted block to its original container:
+ * - If no active sibling holds the exact original sortOrder, keeps original sortOrder untouched.
+ * - If another block now occupies that exact sortOrder, places the restored block immediately
+ *   after the colliding sibling (using midpoint or local rebalance if needed).
+ */
+export async function computeRestoreSortOrder(
+  tx: Prisma.TransactionClient,
+  params: {
+    pageId: string;
+    parentId: string | null;
+    originalSortOrder: Prisma.Decimal;
+  }
+): Promise<ComputeOrderResult> {
+  const { pageId, parentId, originalSortOrder } = params;
+
+  const siblings = await tx.block.findMany({
+    where: {
+      pageId,
+      parentId,
+      deletedAt: null,
+    },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    select: { id: true, sortOrder: true },
+  });
+
+  const colliding = siblings.find((s) => s.sortOrder.equals(originalSortOrder));
+  if (!colliding) {
+    return { sortOrder: originalSortOrder, rebalanced: false };
+  }
+
+  return computeInsertSortOrder(tx, {
+    pageId,
+    parentId,
+    afterBlockId: colliding.id,
+  });
 }

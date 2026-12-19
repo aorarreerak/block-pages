@@ -78,16 +78,16 @@
 | `DELETE` | `/api/pages/:id/permissions/:userId` | Owner / Super Admin | ยกเลิกการแชร์ Page ให้ผู้ใช้ |
 | `GET` | `/api/public/pages/:slug` | Public | เปิดอ่าน Page ที่ Publish แล้วแบบ Read-only ผ่าน Public Slug (ไม่เปิดเผย Email, Permissions หรือข้อมูลภายใน; หาก Unpublish จะคืน `404`) |
 
-### 2.5 Block Management (Phase 4A Implemented: Create / Read / Update; Phase 4B–4C Pending)
+### 2.5 Block Management (Phase 4A–4B Implemented; Phase 4C Pending)
 | Method | Endpoint | Auth / Permission | Status | Description |
 | :--- | :--- | :--- | :---: | :--- |
 | `POST` | `/api/pages/:pageId/blocks` | Owner / Editor / Super Admin | ✅ Phase 4A | สร้าง Block 6 ชนิด (`type`, `data`, `parentId?`, `position?: "top" \| "bottom"`, `afterBlockId?`, `beforeBlockId?`) พร้อม Sparse/Fractional Ordering และ Toggle Depth <= 3 |
 | `GET` | `/api/blocks/:id` | Viewer+ / Super Admin | ✅ Phase 4A | อ่านข้อมูล Block รายตัวที่ยังไม่ถูกลบ |
 | `PATCH` | `/api/blocks/:id` | Owner / Editor / Super Admin | ✅ Phase 4A | แก้ไขข้อมูล `data` ของ Block (Validate ตามชนิดเดิม, รองรับ `version` Optimistic Lock และเพิ่ม `version + 1`) |
-| `POST` | `/api/blocks/:id/move` | Owner / Editor / Super Admin | ⏳ Phase 4B | ย้ายลำดับ / ย้ายเข้า-ออก Toggle / ย้ายข้าม Page |
-| `DELETE` | `/api/blocks/:id` | Owner / Editor / Super Admin | ⏳ Phase 4B | Soft Delete Block พร้อม Block ลูกทั้งหมด |
-| `GET` | `/api/pages/:pageId/blocks/trash` | Owner / Editor / Super Admin | ⏳ Phase 4B | ดูรายการ Block ที่ถูกลบภายใน 7 วัน |
-| `POST` | `/api/blocks/:id/restore` | Owner / Editor / Super Admin | ⏳ Phase 4B | กู้คืน Block (และลูก) กลับตำแหน่งเดิมภายใน 7 วัน |
+| `POST` | `/api/blocks/:id/move` | Owner / Editor / Super Admin | ✅ Phase 4B | ย้ายลำดับ / ย้ายเข้า-ออก Toggle / ย้ายข้าม Page พร้อม Subtree (Cycle Prevention, Max Depth 3, Deadlock-free Advisory Lock, Atomic Cross-page `pageId`) |
+| `DELETE` | `/api/blocks/:id` | Owner / Editor / Super Admin | ✅ Phase 4B | Soft Delete Block พร้อม Active Descendants ทั้งหมด (บันทึก `deletedAt`, `deletedById`, `deletedRootId`) |
+| `GET` | `/api/pages/:pageId/blocks/trash` | Owner / Editor / Super Admin | ✅ Phase 4B | แสดงรายการ Deleted Root Blocks ที่กู้คืนได้ภายใน 7 วัน |
+| `POST` | `/api/blocks/:id/restore` | Owner / Editor / Super Admin | ✅ Phase 4B | กู้คืน Block (และลูกที่ถูกลบพร้อมกัน) กลับตำแหน่งเดิมภายใน 7 วัน (รองรับ Collision Fallback, ปฏิเสธเมื่อเกิน 7 วันด้วย `410`, ปฏิเสธเมื่อ Parent ถูกลบด้วย `409`) |
 | `GET` | `/api/blocks/:id/revisions` | Viewer+ / Super Admin | ⏳ Phase 4C | ดูประวัติการแก้ไขของ Block (ใครแก้, เมื่อไร, ก่อน/หลัง) |
 
 ### 2.6 Image Upload (Phase 4)

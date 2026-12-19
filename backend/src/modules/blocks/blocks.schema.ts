@@ -91,8 +91,23 @@ export const updateBlockBodySchema = z
   })
   .strip();
 
+export const moveBlockBodySchema = z
+  .object({
+    targetPageId: z.string().uuid('Invalid targetPageId format.').optional(),
+    targetParentId: z.string().uuid('Invalid targetParentId format.').nullable().optional(),
+    position: z.enum(['top', 'bottom']).optional(),
+    afterBlockId: z.string().uuid('Invalid afterBlockId format.').nullable().optional(),
+    beforeBlockId: z.string().uuid('Invalid beforeBlockId format.').nullable().optional(),
+    version: z.number().int().min(1).optional(),
+  })
+  .strip()
+  .refine((body) => !(body.afterBlockId && body.beforeBlockId), {
+    message: 'Specify either afterBlockId or beforeBlockId, not both.',
+  });
+
 export type CreateBlockInput = z.infer<typeof createBlockBodySchema>;
 export type UpdateBlockInput = z.infer<typeof updateBlockBodySchema>;
+export type MoveBlockInput = z.infer<typeof moveBlockBodySchema>;
 
 export function validateBlockDataByType(type: BlockType, rawData: unknown): Record<string, unknown> {
   switch (type) {
