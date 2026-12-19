@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Button } from './Button';
 import { Modal } from './Modal';
 
@@ -18,9 +19,11 @@ export function ConfirmDialog({
   onConfirm,
   title,
   description,
-  confirmLabel = 'Delete',
+  confirmLabel,
   isLoading = false,
 }: ConfirmDialogProps) {
+  const { t } = useTranslation();
+
   return (
     <Modal open={open} onClose={onClose} title={title}>
       <div className="flex items-start gap-3">
@@ -31,10 +34,10 @@ export function ConfirmDialog({
       </div>
       <div className="mt-6 flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onClose} disabled={isLoading}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button type="button" variant="danger" onClick={onConfirm} isLoading={isLoading}>
-          {confirmLabel}
+          {confirmLabel ?? t('common.delete')}
         </Button>
       </div>
     </Modal>

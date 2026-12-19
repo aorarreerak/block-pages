@@ -11,14 +11,16 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { ApiError, pagesApi } from '../lib/api';
+import { translateApiError } from '../i18n/errorTranslator';
+import { pagesApi } from '../lib/api';
 import {
   canDeletePage,
   canEditPage,
-  formatRelativeDate,
-  getRoleBadge,
+  formatLocalizedDate,
+  getRoleBadgeTone,
 } from '../lib/permissions';
 import type { PageSummary, PaginationMeta } from '../types/api';
 import type { WorkspaceOutletContext } from '../components/WorkspaceLayout';
@@ -31,6 +33,7 @@ import { Modal } from '../components/ui/Modal';
 type ScopeTab = 'all' | 'owned' | 'shared';
 
 export default function WorkspaceHomePage() {
+  const { t, i18n } = useTranslation();
   const { user, isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const { refreshSidebar, openCreatePageModal } = useOutletContext<WorkspaceOutletContext>();
@@ -78,11 +81,11 @@ export default function WorkspaceHomePage() {
       setPages(res.data);
       if (res.meta) setMeta(res.meta);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load pages.');
+      setError(translateApiError(err, t));
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, scope]);
+  }, [page, debouncedSearch, scope, t]);
 
   useEffect(() => {
     void fetchPages();
@@ -95,11 +98,11 @@ export default function WorkspaceHomePage() {
     setRenaming(true);
     try {
       await pagesApi.update(renameTarget.id, { title: renameTitle.trim() });
-      toast('success', 'Page renamed');
+      toast('success', t('workspace.toasts.pageRenamed'));
       setRenameTarget(null);
       await Promise.all([fetchPages(), refreshSidebar()]);
     } catch (err) {
-      toast('error', 'Failed to rename page', err instanceof ApiError ? err.message : undefined);
+      toast('error', t('workspace.toasts.pageRenameFailed'), translateApiError(err, t));
     } finally {
       setRenaming(false);
     }
@@ -111,20 +114,27 @@ export default function WorkspaceHomePage() {
     setDeleting(true);
     try {
       await pagesApi.remove(deleteTarget.id);
-      toast('success', 'Page deleted', `"${deleteTarget.title}" was removed.`);
+      toast(
+        'success',
+        t('workspace.toasts.pageDeleted'),
+        t('workspace.toasts.pageDeletedDesc', { title: deleteTarget.title })
+      );
       setDeleteTarget(null);
       await Promise.all([fetchPages(), refreshSidebar()]);
     } catch (err) {
-      toast('error', 'Failed to delete page', err instanceof ApiError ? err.message : undefined);
+      toast('error', t('workspace.toasts.pageDeleteFailed'), translateApiError(err, t));
     } finally {
       setDeleting(false);
     }
   }
 
   const tabs: Array<{ id: ScopeTab; label: string }> = [
-    { id: 'all', label: isSuperAdmin ? 'All Workspace Pages' : 'All Accessible' },
-    { id: 'owned', label: 'My Pages' },
-    { id: 'shared', label: 'Shared with Me' },
+    {
+      id: 'all',
+      label: isSuperAdmin ? t('workspace.tabs.allAdmin') : t('workspace.tabs.allUser'),
+    },
+    { id: 'owned', label: t('workspace.tabs.owned') },
+    { id: 'shared', label: t('workspace.tabs.shared') },
   ];
 
   return (
@@ -133,23 +143,21 @@ export default function WorkspaceHomePage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Welcome back, {user?.username}
+            {t('workspace.welcomeBack', { username: user?.username ?? '' })}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            {isSuperAdmin
-              ? 'Manage all workspace pages, permissions, and team accounts.'
-              : 'Create, organize, and collaborate on your block pages.'}
+            {isSuperAdmin ? t('workspace.adminSubtitle') : t('workspace.userSubtitle')}
           </p>
         </div>
         <Button type="button" onClick={openCreatePageModal}>
           <Plus className="h-4 w-4" />
-          New Page
+          {t('sidebar.newPage')}
         </Button>
       </div>
 
       {/* Filters & Search */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex rounded-xl border border-slate-200/80 bg-white p-1 shadow-2xs">
+        <div className="inline-flex flex-wrap rounded-xl border border-slate-200/80 bg-white p-1 shadow-2xs">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -175,7 +183,7 @@ export default function WorkspaceHomePage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter pages by title..."
+            placeholder={t('workspace.filterPlaceholder')}
             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           />
         </div>
@@ -205,19 +213,19 @@ export default function WorkspaceHomePage() {
       ) : pages.length === 0 ? (
         <EmptyState
           icon={<FileText className="h-5 w-5" />}
-          title={search ? 'No matching pages' : 'No pages here yet'}
+          title={search ? t('workspace.empty.noMatchTitle') : t('workspace.empty.noPagesTitle')}
           description={
             search
-              ? `No pages matched "${search}". Try a different search term.`
+              ? t('workspace.empty.noMatchDesc', { query: search })
               : scope === 'shared'
-                ? 'Pages shared with you by teammates will appear here.'
-                : 'Create your first block page to start organizing your content.'
+                ? t('workspace.empty.noSharedDesc')
+                : t('workspace.empty.noOwnedDesc')
           }
           action={
             scope !== 'shared' && !search ? (
               <Button type="button" onClick={openCreatePageModal}>
                 <Plus className="h-4 w-4" />
-                Create your first page
+                {t('workspace.empty.createFirst')}
               </Button>
             ) : undefined
           }
@@ -226,7 +234,7 @@ export default function WorkspaceHomePage() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {pages.map((p) => {
-              const roleBadge = getRoleBadge(p.myRole);
+              const roleTone = getRoleBadgeTone(p.myRole);
               const editable = canEditPage(p.myRole);
               const deletable = canDeletePage(p.myRole);
 
@@ -247,16 +255,16 @@ export default function WorkspaceHomePage() {
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                      <Badge tone={roleBadge.tone}>{roleBadge.label}</Badge>
+                      <Badge tone={roleTone}>{t(`roles.${p.myRole}`)}</Badge>
                       {p.isPublished ? (
                         <Badge tone="emerald">
                           <Globe className="h-3 w-3" />
-                          Published
+                          {t('status.published')}
                         </Badge>
                       ) : (
                         <Badge tone="neutral">
                           <Lock className="h-3 w-3" />
-                          Private
+                          {t('status.private')}
                         </Badge>
                       )}
                     </div>
@@ -264,9 +272,13 @@ export default function WorkspaceHomePage() {
 
                   <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
                     <div className="min-w-0 truncate">
-                      <span>by {p.owner?.username ?? 'Unknown'}</span>
+                      <span>
+                        {t('workspace.byOwner', {
+                          owner: p.owner?.username ?? t('common.unknown'),
+                        })}
+                      </span>
                       <span className="mx-1.5 text-slate-300">·</span>
-                      <span>{formatRelativeDate(p.updatedAt)}</span>
+                      <span>{formatLocalizedDate(p.updatedAt, i18n.language)}</span>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1">
@@ -277,8 +289,8 @@ export default function WorkspaceHomePage() {
                             setRenameTarget(p);
                             setRenameTitle(p.title);
                           }}
-                          title="Rename page"
-                          aria-label={`Rename ${p.title}`}
+                          title={t('workspace.renamePage')}
+                          aria-label={`${t('workspace.renamePage')} ${p.title}`}
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -288,8 +300,8 @@ export default function WorkspaceHomePage() {
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(p)}
-                          title="Delete page"
-                          aria-label={`Delete ${p.title}`}
+                          title={t('workspace.deletePage')}
+                          aria-label={`${t('workspace.deletePage')} ${p.title}`}
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -304,10 +316,13 @@ export default function WorkspaceHomePage() {
 
           {/* Pagination */}
           {meta.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-200/80 pt-4 text-sm text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4 text-sm text-slate-500">
               <span>
-                Showing page <strong className="text-slate-900">{meta.page}</strong> of{' '}
-                <strong className="text-slate-900">{meta.totalPages}</strong> ({meta.total} total)
+                {t('common.showingPageOf', {
+                  page: meta.page,
+                  totalPages: meta.totalPages,
+                  total: meta.total,
+                })}
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -318,7 +333,7 @@ export default function WorkspaceHomePage() {
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                 >
                   <ChevronLeft className="h-4 w-4" />
-                  Previous
+                  {t('common.previous')}
                 </Button>
                 <Button
                   type="button"
@@ -327,7 +342,7 @@ export default function WorkspaceHomePage() {
                   disabled={meta.page >= meta.totalPages}
                   onClick={() => setPage((p) => p + 1)}
                 >
-                  Next
+                  {t('common.next')}
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
@@ -340,12 +355,12 @@ export default function WorkspaceHomePage() {
       <Modal
         open={Boolean(renameTarget)}
         onClose={() => setRenameTarget(null)}
-        title="Rename page"
+        title={t('workspace.renameModalTitle')}
       >
         <form onSubmit={handleRename} className="space-y-4">
           <div>
             <label htmlFor="rename-title" className="block text-sm font-medium text-slate-700">
-              New title
+              {t('workspace.newTitleLabel')}
             </label>
             <input
               id="rename-title"
@@ -360,10 +375,10 @@ export default function WorkspaceHomePage() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setRenameTarget(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button type="submit" isLoading={renaming} disabled={!renameTitle.trim()}>
-              Save changes
+              {t('common.saveChanges')}
             </Button>
           </div>
         </form>
@@ -375,9 +390,9 @@ export default function WorkspaceHomePage() {
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
         isLoading={deleting}
-        title="Delete page?"
-        description={`Are you sure you want to permanently delete "${deleteTarget?.title}"? All blocks and sharing permissions on this page will be removed.`}
-        confirmLabel="Delete page"
+        title={t('workspace.deleteDialogTitle')}
+        description={t('workspace.deleteDialogDesc', { title: deleteTarget?.title ?? '' })}
+        confirmLabel={t('workspace.deleteConfirm')}
       />
     </div>
   );

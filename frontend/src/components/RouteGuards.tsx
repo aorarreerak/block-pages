@@ -1,15 +1,16 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Loader2, ShieldAlert } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from './ui/Button';
-import { Link } from 'react-router-dom';
 
 function FullScreenLoader() {
+  const { t } = useTranslation();
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50">
       <div className="flex flex-col items-center gap-3">
         <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
-        <p className="text-sm text-slate-500">Loading workspace...</p>
+        <p className="text-sm text-slate-500">{t('common.loadingWorkspace')}</p>
       </div>
     </div>
   );
@@ -37,6 +38,7 @@ export function GuestOnlyRoute() {
 
 export function SuperAdminRoute() {
   const { isSuperAdmin, isLoading } = useAuth();
+  const { t } = useTranslation();
   if (isLoading) return <FullScreenLoader />;
   if (!isSuperAdmin) {
     return (
@@ -45,13 +47,13 @@ export function SuperAdminRoute() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
             <ShieldAlert className="h-6 w-6" />
           </div>
-          <h1 className="mt-4 text-lg font-semibold text-slate-900">Access Restricted</h1>
-          <p className="mt-2 text-sm text-slate-500">
-            This section is available to Super Administrators only.
-          </p>
+          <h1 className="mt-4 text-lg font-semibold text-slate-900">
+            {t('guards.accessRestrictedTitle')}
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">{t('guards.accessRestrictedDesc')}</p>
           <div className="mt-6">
             <Link to="/">
-              <Button variant="secondary">Return to Workspace</Button>
+              <Button variant="secondary">{t('common.returnToWorkspace')}</Button>
             </Link>
           </div>
         </div>

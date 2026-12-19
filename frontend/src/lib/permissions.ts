@@ -8,25 +8,23 @@ export function canDeletePage(role: EffectivePageRole): boolean {
   return role === 'SUPER_ADMIN' || role === 'OWNER';
 }
 
-export function getRoleBadge(role: EffectivePageRole): {
-  label: string;
-  tone: 'indigo' | 'emerald' | 'sky' | 'neutral';
-} {
+export function getRoleBadgeTone(role: EffectivePageRole): 'indigo' | 'emerald' | 'sky' | 'neutral' {
   switch (role) {
     case 'SUPER_ADMIN':
-      return { label: 'Super Admin', tone: 'indigo' };
+      return 'indigo';
     case 'OWNER':
-      return { label: 'Owner', tone: 'emerald' };
+      return 'emerald';
     case 'EDITOR':
-      return { label: 'Editor', tone: 'sky' };
+      return 'sky';
     case 'VIEWER':
-      return { label: 'Viewer', tone: 'neutral' };
+      return 'neutral';
   }
 }
 
-export function formatRelativeDate(iso: string): string {
+export function formatLocalizedDate(iso: string, language: string): string {
   const date = new Date(iso);
-  return date.toLocaleDateString('en-US', {
+  const locale = language === 'th' ? 'th-TH' : 'en-US';
+  return date.toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

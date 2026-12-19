@@ -15,10 +15,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import { ApiError, pagesApi } from '../lib/api';
+import { translateApiError } from '../i18n/errorTranslator';
+import { pagesApi } from '../lib/api';
 import type { PageSummary } from '../types/api';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -29,6 +32,7 @@ export interface WorkspaceOutletContext {
 }
 
 export default function WorkspaceLayout() {
+  const { t } = useTranslation();
   const { user, isSuperAdmin, logout } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -52,7 +56,7 @@ export default function WorkspaceLayout() {
       setMyPages(ownedRes.data);
       setSharedPages(sharedRes.data);
     } catch {
-      // Errors handled gracefully by page-level views
+      // Handled gracefully by page-level views
     } finally {
       setLoadingSidebar(false);
     }
@@ -62,7 +66,6 @@ export default function WorkspaceLayout() {
     void refreshSidebar();
   }, [refreshSidebar]);
 
-  // Close mobile drawer on route change
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
@@ -75,13 +78,17 @@ export default function WorkspaceLayout() {
     setCreating(true);
     try {
       const res = await pagesApi.create(trimmed);
-      toast('success', 'Page created', `"${res.data.title}" is ready.`);
+      toast(
+        'success',
+        t('workspace.toasts.pageCreated'),
+        t('workspace.toasts.pageCreatedDesc', { title: res.data.title })
+      );
       setNewTitle('');
       setCreateOpen(false);
       await refreshSidebar();
       navigate(`/pages/${res.data.id}`);
     } catch (err) {
-      toast('error', 'Failed to create page', err instanceof ApiError ? err.message : undefined);
+      toast('error', t('workspace.toasts.pageCreateFailed'), translateApiError(err, t));
     } finally {
       setCreating(false);
     }
@@ -89,25 +96,27 @@ export default function WorkspaceLayout() {
 
   function handleLogout() {
     logout();
-    toast('info', 'Signed out');
+    toast('info', t('common.signedOut'));
     navigate('/login', { replace: true });
   }
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-slate-200/80">
       {/* Brand */}
-      <div className="flex h-14 items-center justify-between px-4 border-b border-slate-100">
+      <div className="flex h-14 items-center justify-between gap-2 px-4 border-b border-slate-100">
         <Link to="/" className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-2xs">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-2xs">
             <Layers className="h-4 w-4" />
           </div>
-          <span className="text-sm font-semibold tracking-tight text-slate-900">Block Pages</span>
+          <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-slate-900">
+            {t('common.brand')}
+          </span>
         </Link>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
           className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 lg:hidden"
-          aria-label="Close sidebar"
+          aria-label={t('common.closeSidebar')}
         >
           <X className="h-4 w-4" />
         </button>
@@ -123,7 +132,7 @@ export default function WorkspaceLayout() {
             className="w-full justify-start"
           >
             <Plus className="h-3.5 w-3.5" />
-            New Page
+            {t('sidebar.newPage')}
           </Button>
 
           <NavLink
@@ -138,37 +147,36 @@ export default function WorkspaceLayout() {
             }
           >
             <FolderOpen className="h-4 w-4 shrink-0" />
-            <span>{isSuperAdmin ? 'All Pages' : 'Workspace'}</span>
+            <span>{isSuperAdmin ? t('sidebar.allPages') : t('sidebar.workspace')}</span>
           </NavLink>
 
-          {/* Phase 6B/6C prepared navigation placeholders */}
           <button
             type="button"
             disabled
-            title="Search will be enabled in Phase 6C"
+            title={t('sidebar.searchTooltip')}
             className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm text-slate-400 cursor-not-allowed"
           >
             <span className="flex items-center gap-2.5">
               <Search className="h-4 w-4 shrink-0" />
-              <span>Search</span>
+              <span>{t('sidebar.search')}</span>
             </span>
             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-              Phase 6C
+              {t('sidebar.phase6c')}
             </span>
           </button>
 
           <button
             type="button"
             disabled
-            title="Trash & Restore will be enabled in Phase 6B"
+            title={t('sidebar.trashTooltip')}
             className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm text-slate-400 cursor-not-allowed"
           >
             <span className="flex items-center gap-2.5">
               <Trash2 className="h-4 w-4 shrink-0" />
-              <span>Trash</span>
+              <span>{t('sidebar.trash')}</span>
             </span>
             <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
-              Phase 6B
+              {t('sidebar.phase6b')}
             </span>
           </button>
         </div>
@@ -177,7 +185,7 @@ export default function WorkspaceLayout() {
         {isSuperAdmin && (
           <div>
             <p className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Administration
+              {t('sidebar.administration')}
             </p>
             <div className="mt-1.5 space-y-1">
               <NavLink
@@ -191,7 +199,7 @@ export default function WorkspaceLayout() {
                 }
               >
                 <Users className="h-4 w-4 shrink-0" />
-                <span>User Management</span>
+                <span>{t('sidebar.userManagement')}</span>
               </NavLink>
             </div>
           </div>
@@ -201,13 +209,13 @@ export default function WorkspaceLayout() {
         <div>
           <div className="flex items-center justify-between px-2.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              My Pages
+              {t('sidebar.myPages')}
             </p>
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
               className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
-              aria-label="Create new page"
+              aria-label={t('sidebar.createNewPageAria')}
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -219,7 +227,7 @@ export default function WorkspaceLayout() {
                 <div className="h-4 w-1/2 animate-pulse rounded bg-slate-100" />
               </div>
             ) : myPages.length === 0 ? (
-              <p className="px-2.5 py-1.5 text-xs text-slate-400">No pages yet</p>
+              <p className="px-2.5 py-1.5 text-xs text-slate-400">{t('sidebar.noPagesYet')}</p>
             ) : (
               myPages.map((p) => (
                 <NavLink
@@ -247,7 +255,7 @@ export default function WorkspaceLayout() {
         {/* Shared with Me */}
         <div>
           <p className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Shared with Me
+            {t('sidebar.sharedWithMe')}
           </p>
           <div className="mt-1.5 space-y-0.5">
             {loadingSidebar ? (
@@ -255,7 +263,7 @@ export default function WorkspaceLayout() {
                 <div className="h-4 w-2/3 animate-pulse rounded bg-slate-100" />
               </div>
             ) : sharedPages.length === 0 ? (
-              <p className="px-2.5 py-1.5 text-xs text-slate-400">No shared pages</p>
+              <p className="px-2.5 py-1.5 text-xs text-slate-400">{t('sidebar.noSharedPages')}</p>
             ) : (
               sharedPages.map((p) => (
                 <NavLink
@@ -274,7 +282,7 @@ export default function WorkspaceLayout() {
                     <span className="truncate">{p.title}</span>
                   </span>
                   <span className="shrink-0 text-[10px] font-medium uppercase text-slate-400">
-                    {p.myRole === 'EDITOR' ? 'Edit' : 'View'}
+                    {p.myRole === 'EDITOR' ? t('roles.editShort') : t('roles.viewShort')}
                   </span>
                 </NavLink>
               ))
@@ -283,8 +291,10 @@ export default function WorkspaceLayout() {
         </div>
       </div>
 
-      {/* User Footer */}
-      <div className="border-t border-slate-100 p-3">
+      {/* User Preferences & Profile Footer */}
+      <div className="border-t border-slate-100 p-3 space-y-2.5">
+        <LanguageSwitcher placement="up" fullWidth />
+
         <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-700">
@@ -296,10 +306,12 @@ export default function WorkspaceLayout() {
                 {isSuperAdmin ? (
                   <Badge tone="indigo" className="text-[10px] px-1.5 py-0">
                     <Shield className="h-2.5 w-2.5" />
-                    Super Admin
+                    {t('roles.SUPER_ADMIN')}
                   </Badge>
                 ) : (
-                  <span className="truncate text-[11px] text-slate-500">General User</span>
+                  <span className="truncate text-[11px] text-slate-500">
+                    {t('roles.GENERAL_USER')}
+                  </span>
                 )}
               </div>
             </div>
@@ -307,8 +319,8 @@ export default function WorkspaceLayout() {
           <button
             type="button"
             onClick={handleLogout}
-            title="Sign out"
-            aria-label="Sign out"
+            title={t('common.signOut')}
+            aria-label={t('common.signOut')}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-rose-600 cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
@@ -339,19 +351,21 @@ export default function WorkspaceLayout() {
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile Topbar */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-sm lg:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
-            aria-label="Open menu"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <span className="text-sm font-semibold text-slate-900">Block Pages</span>
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-sm lg:hidden">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+              aria-label={t('common.openMenu')}
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <span className="text-sm font-semibold text-slate-900">{t('common.brand')}</span>
+          </div>
           <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="h-3.5 w-3.5" />
-            New
+            {t('common.new')}
           </Button>
         </header>
 
@@ -371,13 +385,13 @@ export default function WorkspaceLayout() {
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Create a new page"
-        description="Give your page a clear title. You can rename it or add blocks anytime."
+        title={t('workspace.createModalTitle')}
+        description={t('workspace.createModalDesc')}
       >
         <form onSubmit={handleCreatePage} className="space-y-4">
           <div>
             <label htmlFor="new-page-title" className="block text-sm font-medium text-slate-700">
-              Page title
+              {t('workspace.pageTitleLabel')}
             </label>
             <input
               id="new-page-title"
@@ -387,16 +401,16 @@ export default function WorkspaceLayout() {
               autoFocus
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="e.g. Engineering Handbook"
+              placeholder={t('workspace.pageTitlePlaceholder')}
               className="mt-1.5 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setCreateOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button type="submit" isLoading={creating} disabled={!newTitle.trim()}>
-              Create Page
+              {t('workspace.createPageButton')}
             </Button>
           </div>
         </form>

@@ -9,13 +9,15 @@ import {
   Share2,
   Trash2,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useToast } from '../contexts/ToastContext';
+import { translateApiError } from '../i18n/errorTranslator';
 import { ApiError, pagesApi } from '../lib/api';
 import {
   canDeletePage,
   canEditPage,
-  formatRelativeDate,
-  getRoleBadge,
+  formatLocalizedDate,
+  getRoleBadgeTone,
 } from '../lib/permissions';
 import type { PageDetail } from '../types/api';
 import type { WorkspaceOutletContext } from '../components/WorkspaceLayout';
@@ -26,6 +28,7 @@ import { Modal } from '../components/ui/Modal';
 import { Skeleton } from '../components/ui/EmptyState';
 
 export default function PageWorkspacePage() {
+  const { t, i18n } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -51,15 +54,14 @@ export default function PageWorkspacePage() {
       setPage(res.data);
       setRenameTitle(res.data.title);
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError({ status: err.status, message: err.message });
-      } else {
-        setError({ status: 500, message: 'Failed to load page.' });
-      }
+      setError({
+        status: err instanceof ApiError ? err.status : 500,
+        message: translateApiError(err, t),
+      });
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
     void loadPage();
@@ -72,12 +74,14 @@ export default function PageWorkspacePage() {
     setRenaming(true);
     try {
       const res = await pagesApi.update(page.id, { title: renameTitle.trim() });
-      setPage((prev) => (prev ? { ...prev, title: res.data.title, updatedAt: res.data.updatedAt } : prev));
-      toast('success', 'Page renamed');
+      setPage((prev) =>
+        prev ? { ...prev, title: res.data.title, updatedAt: res.data.updatedAt } : prev
+      );
+      toast('success', t('workspace.toasts.pageRenamed'));
       setRenameOpen(false);
       await refreshSidebar();
     } catch (err) {
-      toast('error', 'Failed to rename page', err instanceof ApiError ? err.message : undefined);
+      toast('error', t('workspace.toasts.pageRenameFailed'), translateApiError(err, t));
     } finally {
       setRenaming(false);
     }
@@ -88,11 +92,11 @@ export default function PageWorkspacePage() {
     setDeleting(true);
     try {
       await pagesApi.remove(page.id);
-      toast('success', 'Page deleted');
+      toast('success', t('workspace.toasts.pageDeleted'));
       await refreshSidebar();
       navigate('/', { replace: true });
     } catch (err) {
-      toast('error', 'Failed to delete page', err instanceof ApiError ? err.message : undefined);
+      toast('error', t('workspace.toasts.pageDeleteFailed'), translateApiError(err, t));
     } finally {
       setDeleting(false);
     }
@@ -112,16 +116,16 @@ export default function PageWorkspacePage() {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
         <h2 className="text-lg font-semibold text-slate-900">
-          {error?.status === 403 ? 'Access Denied' : 'Page Unavailable'}
+          {error?.status === 403 ? t('pageView.accessDenied') : t('pageView.pageUnavailable')}
         </h2>
         <p className="mt-2 text-sm text-slate-500">
-          {error?.message ?? 'This page could not be found.'}
+          {error?.message ?? t('pageView.notFoundFallback')}
         </p>
         <div className="mt-6">
           <Link to="/">
             <Button variant="secondary">
               <ArrowLeft className="h-4 w-4" />
-              Back to Workspace
+              {t('common.backToWorkspace')}
             </Button>
           </Link>
         </div>
@@ -129,7 +133,7 @@ export default function PageWorkspacePage() {
     );
   }
 
-  const roleBadge = getRoleBadge(page.myRole);
+  const roleTone = getRoleBadgeTone(page.myRole);
   const editable = canEditPage(page.myRole);
   const deletable = canDeletePage(page.myRole);
 
@@ -142,7 +146,7 @@ export default function PageWorkspacePage() {
           className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900"
         >
           <ArrowLeft className="h-4 w-4" />
-          Workspace
+          {t('sidebar.workspace')}
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -157,20 +161,19 @@ export default function PageWorkspacePage() {
               }}
             >
               <Pencil className="h-3.5 w-3.5" />
-              Rename
+              {t('pageView.rename')}
             </Button>
           )}
 
-          {/* Prepared placeholders for Phase 6B/6C */}
           <Button
             type="button"
             variant="secondary"
             size="sm"
             disabled
-            title="Sharing & Publish controls will be enabled in Phase 6C"
+            title={t('pageView.shareTooltip')}
           >
             <Share2 className="h-3.5 w-3.5" />
-            Share
+            {t('pageView.share')}
           </Button>
 
           {deletable && (
@@ -182,62 +185,68 @@ export default function PageWorkspacePage() {
               className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Delete
+              {t('common.delete')}
             </Button>
           )}
         </div>
       </div>
 
       {/* Document Header */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-8 shadow-2xs">
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-8 shadow-2xs">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={roleBadge.tone}>{roleBadge.label}</Badge>
+          <Badge tone={roleTone}>{t(`roles.${page.myRole}`)}</Badge>
           {page.isPublished ? (
             <Badge tone="emerald">
               <Globe className="h-3 w-3" />
-              Published
+              {t('status.published')}
             </Badge>
           ) : (
             <Badge tone="neutral">
               <Lock className="h-3 w-3" />
-              Private
+              {t('status.private')}
             </Badge>
           )}
           <span className="text-xs text-slate-400">
-            Owner: {page.owner?.username ?? 'Unknown'} · Updated {formatRelativeDate(page.updatedAt)}
+            {t('pageView.ownerUpdated', {
+              owner: page.owner?.username ?? t('common.unknown'),
+              date: formatLocalizedDate(page.updatedAt, i18n.language),
+            })}
           </span>
         </div>
 
-        <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900">{page.title}</h1>
+        <h1 className="mt-4 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+          {page.title}
+        </h1>
 
         {/* Block Editor Canvas Placeholder (Phase 6B) */}
-        <div className="mt-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center">
+        <div className="mt-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 sm:p-8 text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
             <Blocks className="h-5 w-5" />
           </div>
           <h2 className="mt-4 text-sm font-semibold text-slate-900">
-            Block Editor Canvas (Phase 6B)
+            {t('pageView.editorPlaceholderTitle')}
           </h2>
-          <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500">
-            This page currently has{' '}
-            <strong className="text-slate-700">{page.blocks.length}</strong> top-level block(s).
-            Interactive block creation, 6 block types, nested toggles, ordering, move, trash, and
-            revision history will be mounted here in Phase 6B.
+          <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-slate-500">
+            {t('pageView.editorPlaceholderDesc', { count: page.blocks.length })}
           </p>
           {!editable && (
             <p className="mt-3 text-xs font-medium text-slate-400">
-              You have read-only Viewer access on this page.
+              {t('pageView.viewerNotice')}
             </p>
           )}
         </div>
       </div>
 
       {/* Rename Modal */}
-      <Modal open={renameOpen} onClose={() => setRenameOpen(false)} title="Rename page">
+      <Modal
+        open={renameOpen}
+        onClose={() => setRenameOpen(false)}
+        title={t('workspace.renameModalTitle')}
+      >
         <form onSubmit={handleRename} className="space-y-4">
           <div>
             <label htmlFor="page-rename" className="block text-sm font-medium text-slate-700">
-              Page title
+              {t('workspace.pageTitleLabel')}
             </label>
             <input
               id="page-rename"
@@ -252,10 +261,10 @@ export default function PageWorkspacePage() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setRenameOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button type="submit" isLoading={renaming} disabled={!renameTitle.trim()}>
-              Save changes
+              {t('common.saveChanges')}
             </Button>
           </div>
         </form>
@@ -267,9 +276,9 @@ export default function PageWorkspacePage() {
         onClose={() => setDeleteOpen(false)}
         onConfirm={handleDelete}
         isLoading={deleting}
-        title="Delete page?"
-        description={`Are you sure you want to permanently delete "${page.title}"? This action cannot be undone.`}
-        confirmLabel="Delete page"
+        title={t('workspace.deleteDialogTitle')}
+        description={t('pageView.deleteDialogDesc', { title: page.title })}
+        confirmLabel={t('workspace.deleteConfirm')}
       />
     </div>
   );
