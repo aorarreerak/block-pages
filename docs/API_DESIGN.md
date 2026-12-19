@@ -48,21 +48,21 @@
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | ตรวจสอบสถานะ Backend และ Database Connection |
 
-### 2.2 Authentication (Phase 2)
-| Method | Endpoint | Auth | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | Public | สมัครสมาชิกใหม่ (สถานะเริ่มต้น `isActive: false`) |
-| `POST` | `/api/auth/login` | Public | เข้าสู่ระบบด้วย `email` + `password` รับ JWT (ต้อง Active แล้ว) |
-| `GET` | `/api/auth/me` | Required | ดูข้อมูลโปรไฟล์ผู้ใช้ปัจจุบัน |
+### 2.2 Authentication (Phase 2 — Implemented)
+| Method | Endpoint | Auth | Rate Limit | Description |
+| :--- | :--- | :--- | :---: | :--- |
+| `POST` | `/api/auth/register` | Public | ✅ | สมัครสมาชิกใหม่ (`username` 4–20, `email` unique, `password` >= 8; บังคับ `GENERAL_USER`, `isActive: false`) |
+| `POST` | `/api/auth/login` | Public | ✅ | เข้าสู่ระบบด้วย `email` + `password` รับ JWT (ปฏิเสธผู้ใช้ที่ยังไม่ Active หรือถูกลบด้วย `403`) |
+| `GET` | `/api/auth/me` | Required | - | ดูข้อมูลโปรไฟล์ผู้ใช้ปัจจุบัน (ไม่รวม `passwordHash`) |
 
-### 2.3 User Management — Super Admin Only (Phase 2)
+### 2.3 User Management — Super Admin Only (Phase 2 — Implemented)
 | Method | Endpoint | Auth / Role | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/admin/users` | `SUPER_ADMIN` | ดูรายการผู้ใช้ทั้งหมด (รองรับ pagination และ filter `isActive`) |
+| `GET` | `/api/admin/users` | `SUPER_ADMIN` | ดูรายการผู้ใช้ทั้งหมด พร้อม Pagination (`page`, `limit`), Search (`search` จาก `username`/`email`) และ Filter (`isActive`, `role`) |
 | `GET` | `/api/admin/users/:id` | `SUPER_ADMIN` | ดูรายละเอียดผู้ใช้รายบุคคล |
-| `PATCH` | `/api/admin/users/:id/activate` | `SUPER_ADMIN` | เปิด/ปิดการใช้งานบัญชี (`{ isActive: true/false }`) |
-| `PATCH` | `/api/admin/users/:id` | `SUPER_ADMIN` | แก้ไขข้อมูลผู้ใช้ (`username`, `email`, `role`, `isActive`) |
-| `DELETE` | `/api/admin/users/:id` | `SUPER_ADMIN` | ลบผู้ใช้ (Soft delete, ห้ามลบตัวเอง) |
+| `PATCH` | `/api/admin/users/:id/activate` | `SUPER_ADMIN` | เปิด/ปิดการใช้งานบัญชี (`{ isActive: true/false }`) ป้องกันการปิดบัญชีตัวเองและ Super Admin คนสุดท้าย |
+| `PATCH` | `/api/admin/users/:id` | `SUPER_ADMIN` | แก้ไขข้อมูลผู้ใช้ (`username`, `email`, `role`, `isActive`) ป้องกันการลดสิทธิ์/ปิดบัญชีตัวเองและ Super Admin คนสุดท้าย |
+| `DELETE` | `/api/admin/users/:id` | `SUPER_ADMIN` | ลบผู้ใช้แบบ Soft Delete (`deletedAt`, `isActive = false`) ป้องกันการลบตัวเองและ Super Admin คนสุดท้าย |
 
 ### 2.4 Page Management (Phase 3)
 | Method | Endpoint | Auth / Permission | Description |

@@ -4,8 +4,11 @@ import { PrismaClient, UserRole } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+const INSECURE_PLACEHOLDERS = new Set(['ChangeMeAdmin123!', 'ChangeMeUser123!']);
+
 async function main() {
-  const adminEmail = process.env.SEED_ADMIN_EMAIL || 'admin@blockpages.local';
+  const nodeEnv = process.env.NODE_ENV || 'development';
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@blockpages.local').trim().toLowerCase();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
   const userPassword = process.env.SEED_USER_PASSWORD;
 
@@ -15,15 +18,30 @@ async function main() {
     );
   }
 
+  if (adminPassword.length < 8 || userPassword.length < 8) {
+    throw new Error('Seed passwords must be at least 8 characters long.');
+  }
+
+  if (
+    nodeEnv === 'production' &&
+    (INSECURE_PLACEHOLDERS.has(adminPassword) || INSECURE_PLACEHOLDERS.has(userPassword))
+  ) {
+    throw new Error('Refusing to seed placeholder example passwords in production.');
+  }
+
   const adminHash = await bcrypt.hash(adminPassword, 12);
   const userHash = await bcrypt.hash(userPassword, 12);
 
   await prisma.user.upsert({
-    where: { email: adminEmail.toLowerCase() },
-    update: {},
+    where: { email: adminEmail },
+    update: {
+      role: UserRole.SUPER_ADMIN,
+      isActive: true,
+      deletedAt: null,
+    },
     create: {
       username: 'superadmin',
-      email: adminEmail.toLowerCase(),
+      email: adminEmail,
       passwordHash: adminHash,
       role: UserRole.SUPER_ADMIN,
       isActive: true,
@@ -32,7 +50,11 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'alice@blockpages.local' },
-    update: {},
+    update: {
+      role: UserRole.GENERAL_USER,
+      isActive: true,
+      deletedAt: null,
+    },
     create: {
       username: 'alice_dev',
       email: 'alice@blockpages.local',
@@ -44,7 +66,11 @@ async function main() {
 
   await prisma.user.upsert({
     where: { email: 'bob@blockpages.local' },
-    update: {},
+    update: {
+      role: UserRole.GENERAL_USER,
+      isActive: true,
+      deletedAt: null,
+    },
     create: {
       username: 'bob_editor',
       email: 'bob@blockpages.local',
@@ -54,7 +80,7 @@ async function main() {
     },
   });
 
-  console.log('Seed completed: Super Admin + 2 General Users ready.');
+  console.log('Seed completed: 1 Super Admin + 2 General Users ready.');
 }
 
 main()

@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-block_pages_dev}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - block_pages_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -68,10 +68,11 @@ services:
       NODE_ENV: test
       PORT: 4000
       CORS_ORIGIN: http://localhost:5173
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-block_pages_dev}?schema=public
-      DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-block_pages_dev}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/block_pages_test?schema=public
+      DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/block_pages_test?schema=public
       JWT_SECRET: test-only-secret-key-at-least-32-characters
-    command: ["sh", "-c", "npm run typecheck && npm run build && npm test"]
+      JWT_EXPIRES_IN: 1h
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run typecheck && npm run build && npm test"]
 
 volumes:
   block_pages_postgres_data:
