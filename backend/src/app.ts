@@ -7,6 +7,8 @@ import { openApiSpec } from './config/swagger';
 import { healthRouter } from './modules/health/health.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import { adminUsersRouter } from './modules/users/users.routes';
+import { pagesRouter } from './modules/pages/pages.routes';
+import { publicPagesRouter } from './modules/pages/publicPages.routes';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
 
 export function createApp() {
@@ -30,6 +32,8 @@ export function createApp() {
   app.use('/api/health', healthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/admin/users', adminUsersRouter);
+  app.use('/api/pages', pagesRouter);
+  app.use('/api/public/pages', publicPagesRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

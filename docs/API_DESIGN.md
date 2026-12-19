@@ -64,18 +64,19 @@
 | `PATCH` | `/api/admin/users/:id` | `SUPER_ADMIN` | แก้ไขข้อมูลผู้ใช้ (`username`, `email`, `role`, `isActive`) ป้องกันการลดสิทธิ์/ปิดบัญชีตัวเองและ Super Admin คนสุดท้าย |
 | `DELETE` | `/api/admin/users/:id` | `SUPER_ADMIN` | ลบผู้ใช้แบบ Soft Delete (`deletedAt`, `isActive = false`) ป้องกันการลบตัวเองและ Super Admin คนสุดท้าย |
 
-### 2.4 Page Management (Phase 3)
+### 2.4 Page Management, Sharing & Public Pages (Phase 3 — Implemented)
 | Method | Endpoint | Auth / Permission | Description |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/pages` | Required | สร้าง Page ใหม่ (ผู้สร้างเป็น Owner) |
-| `GET` | `/api/pages` | Required | ดูรายการ Page ที่ผู้ใช้เข้าถึงได้ พร้อม Pagination (`?page=1&limit=10`) |
-| `GET` | `/api/pages/:id` | Optional* | ดูข้อมูล Page พร้อม Block Tree ที่เรียงลำดับแล้ว (*อ่านได้โดยไม่ต้อง Login หาก `isPublished=true`) |
-| `PATCH` | `/api/pages/:id` | Owner / Editor* / Super Admin | แก้ไข `title`, `isPublished` (*Editor แก้ไข title ได้; ตั้งค่า Publish และจัดการ Share เฉพาะ Owner / Super Admin) |
+| `GET` | `/api/pages` | Required | ดูรายการ Page ที่ผู้ใช้เข้าถึงได้ พร้อม Pagination (`page`, `limit`), Search (`search`) และ Scope (`all`, `owned`, `shared`) |
+| `GET` | `/api/pages/:id` | Viewer / Editor / Owner / Super Admin | ดูข้อมูล Page พร้อม Ordered Nested Block Tree (ไม่รวม Block ที่ถูกลบ) |
+| `PATCH` | `/api/pages/:id` | Editor* / Owner / Super Admin | แก้ไข `title` (*Editor แก้ได้เฉพาะ `title`; ตั้งค่า `isPublished` ได้เฉพาะ Owner / Super Admin) |
 | `DELETE` | `/api/pages/:id` | Owner / Super Admin | ลบ Page |
 | `GET` | `/api/pages/:id/permissions` | Owner / Super Admin | ดูรายชื่อผู้ที่ได้รับแชร์ Page |
-| `PUT` | `/api/pages/:id/permissions` | Owner / Super Admin | แชร์ Page หรือเปลี่ยนสิทธิ์ (`{ userId` หรือ `email`, `role: "EDITOR" \| "VIEWER" }`) |
+| `POST` | `/api/pages/:id/permissions` | Owner / Super Admin | แชร์ Page ให้ผู้ใช้ที่ Active (`{ userId` หรือ `email`, `role: "EDITOR" \| "VIEWER" }`) ป้องกัน Duplicate (`409`), Self-sharing และ Inactive/Deleted user |
+| `PATCH` | `/api/pages/:id/permissions/:userId` | Owner / Super Admin | เปลี่ยนสิทธิ์ผู้ใช้ที่ได้รับแชร์ (`EDITOR` <-> `VIEWER`) |
 | `DELETE` | `/api/pages/:id/permissions/:userId` | Owner / Super Admin | ยกเลิกการแชร์ Page ให้ผู้ใช้ |
-| `GET` | `/api/public/pages/:id` | Public | เปิดอ่าน Page ที่ Publish แล้วแบบ Read-only โดยไม่ต้องเข้าสู่ระบบ |
+| `GET` | `/api/public/pages/:slug` | Public | เปิดอ่าน Page ที่ Publish แล้วแบบ Read-only ผ่าน Public Slug (ไม่เปิดเผย Email, Permissions หรือข้อมูลภายใน; หาก Unpublish จะคืน `404`) |
 
 ### 2.5 Block Management (Phase 4)
 | Method | Endpoint | Auth / Permission | Description |

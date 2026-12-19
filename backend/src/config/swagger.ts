@@ -4,7 +4,7 @@ export const openApiSpec = {
     title: 'Block Pages API',
     version: '1.0.0',
     description:
-      'REST API for Block Pages (Phase 1–2: Health, Authentication, RBAC & Super Admin User Management).',
+      'REST API for Block Pages (Phase 1–3: Health, Auth, Admin Users, Page Management, Sharing & Public Pages).',
   },
   servers: [{ url: '/api', description: 'API Base Path' }],
   components: {
@@ -225,6 +225,201 @@ export const openApiSpec = {
           '401': { description: 'Unauthorized' },
           '403': { description: 'Forbidden' },
           '404': { description: 'User not found' },
+        },
+      },
+    },
+    '/pages': {
+      post: {
+        tags: ['Pages'],
+        summary: 'Create a new page (caller becomes OWNER)',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['title'],
+                properties: {
+                  title: { type: 'string', minLength: 1, maxLength: 255, example: 'Engineering Handbook' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Page created' },
+          '400': { description: 'Validation error' },
+          '401': { description: 'Unauthorized' },
+        },
+      },
+      get: {
+        tags: ['Pages'],
+        summary: 'List accessible pages with pagination, search, and scope filter',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1, minimum: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 10, minimum: 1, maximum: 100 } },
+          { name: 'search', in: 'query', schema: { type: 'string' } },
+          { name: 'scope', in: 'query', schema: { type: 'string', enum: ['all', 'owned', 'shared'], default: 'all' } },
+        ],
+        responses: {
+          '200': { description: 'Paginated list of accessible pages' },
+          '401': { description: 'Unauthorized' },
+        },
+      },
+    },
+    '/pages/{id}': {
+      get: {
+        tags: ['Pages'],
+        summary: 'Get page by ID with ordered nested block tree (excludes deleted blocks)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Page details with ordered nested block tree' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden (no access to page)' },
+          '404': { description: 'Page not found' },
+        },
+      },
+      patch: {
+        tags: ['Pages'],
+        summary: 'Update page title (Editor/Owner/Super Admin) or publish status (Owner/Super Admin)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string', minLength: 1, maxLength: 255 },
+                  isPublished: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Page updated' },
+          '400': { description: 'Validation error' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Page not found' },
+        },
+      },
+      delete: {
+        tags: ['Pages'],
+        summary: 'Delete page (Owner or Super Admin only)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'Page deleted' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Page not found' },
+        },
+      },
+    },
+    '/pages/{id}/permissions': {
+      get: {
+        tags: ['Page Sharing'],
+        summary: 'List users who have shared access to a page (Owner or Super Admin)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': { description: 'List of page permissions' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Page not found' },
+        },
+      },
+      post: {
+        tags: ['Page Sharing'],
+        summary: 'Share a page with another active user as EDITOR or VIEWER (Owner or Super Admin)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['role'],
+                properties: {
+                  userId: { type: 'string', format: 'uuid' },
+                  email: { type: 'string', format: 'email' },
+                  role: { type: 'string', enum: ['EDITOR', 'VIEWER'] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'Page shared' },
+          '400': { description: 'Validation error, self-sharing, or inactive target user' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Page or target user not found' },
+          '409': { description: 'Duplicate sharing permission' },
+        },
+      },
+    },
+    '/pages/{id}/permissions/{userId}': {
+      patch: {
+        tags: ['Page Sharing'],
+        summary: 'Update a shared user role between EDITOR and VIEWER (Owner or Super Admin)',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'userId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['role'],
+                properties: {
+                  role: { type: 'string', enum: ['EDITOR', 'VIEWER'] },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Permission updated' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Page or permission not found' },
+        },
+      },
+      delete: {
+        tags: ['Page Sharing'],
+        summary: 'Revoke a user access to a page (Owner or Super Admin)',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+          { name: 'userId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          '200': { description: 'Permission revoked' },
+          '401': { description: 'Unauthorized' },
+          '403': { description: 'Forbidden' },
+          '404': { description: 'Page or permission not found' },
+        },
+      },
+    },
+    '/public/pages/{slug}': {
+      get: {
+        tags: ['Public Pages'],
+        summary: 'Read a published page by public slug without authentication (read-only)',
+        parameters: [{ name: 'slug', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': { description: 'Published page with sanitized ordered block tree' },
+          '404': { description: 'Published page not found or unpublished' },
         },
       },
     },
