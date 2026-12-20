@@ -8,7 +8,7 @@ const INSECURE_PLACEHOLDERS = new Set(['ChangeMeAdmin123!', 'ChangeMeUser123!'])
 
 async function main() {
   const nodeEnv = process.env.NODE_ENV || 'development';
-  const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@blockpages.local').trim().toLowerCase();
+  const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@blockpages.example').trim().toLowerCase();
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
   const userPassword = process.env.SEED_USER_PASSWORD;
 
@@ -49,7 +49,7 @@ async function main() {
   });
 
   await prisma.user.upsert({
-    where: { email: 'alice@blockpages.local' },
+    where: { email: 'alice@blockpages.example' },
     update: {
       role: UserRole.GENERAL_USER,
       isActive: true,
@@ -57,7 +57,7 @@ async function main() {
     },
     create: {
       username: 'alice_dev',
-      email: 'alice@blockpages.local',
+      email: 'alice@blockpages.example',
       passwordHash: userHash,
       role: UserRole.GENERAL_USER,
       isActive: true,
@@ -65,7 +65,7 @@ async function main() {
   });
 
   await prisma.user.upsert({
-    where: { email: 'bob@blockpages.local' },
+    where: { email: 'bob@blockpages.example' },
     update: {
       role: UserRole.GENERAL_USER,
       isActive: true,
@@ -73,7 +73,7 @@ async function main() {
     },
     create: {
       username: 'bob_editor',
-      email: 'bob@blockpages.local',
+      email: 'bob@blockpages.example',
       passwordHash: userHash,
       role: UserRole.GENERAL_USER,
       isActive: true,

@@ -1,5 +1,7 @@
 # Block Pages
 
+**English** | [ภาษาไทย](README.th.md)
+
 ## Project Overview
 
 **Block Pages** is a full-stack **Block-Based Content Management System (CMS)** built with a **Modular Monolith** architecture using **Node.js, Express, TypeScript, Prisma ORM, PostgreSQL (Neon), React 19, and Cloudinary**.
@@ -30,10 +32,10 @@ The project is engineered around backend data integrity, strict server-side auth
 - **Account Registration & Admin Activation:** Self-registration with strict validation (`username` 4–20 chars, unique email, `password` >= 8 chars hashed with `bcryptjs` cost 12) requiring Super Admin activation before login.
 - **Role-Based Access Control (RBAC) & Page Sharing:** Backend-enforced authorization across `SUPER_ADMIN`, `OWNER`, `EDITOR`, `VIEWER`, and unauthenticated public readers (`GET /api/public/pages/:slug`).
 - **6 Validated Block Types:** `heading` (H1–H3, <= 200 chars), `text` (<= 10,000 chars), `post` (required title, <= 5 tags, server-managed author & timestamp), `image` (upload-only JPG/PNG/WebP <= 5 MB via Cloudinary), `checklist` (<= 50 items), and `toggle` (nested up to 3 levels deep).
-- **Fractional Block Ordering & Subtree Movement:** PostgreSQL `DECIMAL(30, 15)` sparse ordering (step `1024`) enables O(1) sibling updates for reordering, moving into/out of toggles, and atomic cross-page subtree moves with cycle & depth prevention.
+- **Fractional Block Ordering & Subtree Movement:** PostgreSQL `DECIMAL(30, 15)` sparse ordering (step `1024`) normally updates only the moved block during reordering, moving into/out of toggles, and atomic cross-page subtree moves (with cycle & depth prevention), and performs local rebalancing only when the numeric gap between neighbors becomes insufficient (`<= 1e-12`).
 - **Soft Delete, 7-Day Trash & Restore:** Cascading soft delete for toggle subtrees with 7-day restoration back to the original position (with collision and deleted-parent safeguards).
 - **Optimistic Concurrency Control & Revision History:** Atomic version checks return `HTTP 409 VERSION_CONFLICT` with client draft preservation, backed by paginated before/after `BlockRevision` history for every `CREATE`, `UPDATE`, `MOVE`, `DELETE`, and `RESTORE`.
-- **Permission-Scoped Full-Text Search:** Recursive CTE search across all accessible pages and block types (including Thai/English and literal `%`/`_` escaping), excluding deleted blocks and blocks under deleted parents.
+- **Permission-Scoped Text Search:** Recursive CTE SQL `ILIKE` search across all accessible pages and block types (including Thai/English and literal `%`/`_` escaping), excluding deleted blocks and blocks under deleted parents.
 - **Authenticated Private Image Delivery:** Images are uploaded to Cloudinary with `type: 'authenticated'` (direct unsigned Cloudinary URLs return `401 Unauthorized`) and served through a short-lived HMAC-signed backend proxy (`GET /api/uploads/images/:assetId`) that verifies live permissions on every request while keeping published public pages accessible without login.
 - **Real-Time Collaboration (SSE) & Bilingual UI (EN/TH):** Live page updates without refresh (preserving unsaved local drafts) and responsive desktop/tablet/mobile interface.
 
@@ -57,7 +59,7 @@ The project is engineered around backend data integrity, strict server-side auth
 | Optional Feature | Implementation | Status |
 |---|---|---|
 | **Real-Time Notifications (SSE)** | `GET /api/pages/:pageId/events` (Bearer auth only, 25s heartbeat, `X-Accel-Buffering: no`, instant revoke/expiry disconnect, draft preservation) | **PASS (Production)** |
-| **API Documentation (Swagger / OpenAPI)** | OpenAPI 3.0.3 (`21` endpoints) live at `/api/docs` and `/api/docs.json` | **PASS (Production)** |
+| **API Documentation (Swagger / OpenAPI)** | OpenAPI 3.0.3 (`21 OpenAPI paths`) live at `/api/docs` and `/api/docs.json` | **PASS (Production)** |
 | **Unit & Integration Tests** | 38 Vitest + Supertest tests (`block_pages_test`) covering fractional ordering, block movement, concurrency (`409`), permissions, validation, soft delete & 7-day restore | **PASS (Local/Test)** |
 | **Docker Compose** | Single-command full stack (`docker compose up --build -d`) for PostgreSQL, Backend, Frontend, plus isolated `backend-test` profile | **PASS (Local/Test)** |
 
@@ -160,9 +162,9 @@ The production database is pre-seeded with **1 Super Admin** and **2 active Gene
 
 | Email | Role | Status |
 |---|---|---|
-| `admin@blockpages.local` | **Super Admin** | Active |
-| `alice@blockpages.local` | **General User** (Demo Blog Owner) | Active |
-| `bob@blockpages.local` | **General User** (Editor / Viewer / Independent Workspace) | Active |
+| `admin@blockpages.example` | **Super Admin** | Active |
+| `alice@blockpages.example` | **General User** (Demo Blog Owner) | Active |
+| `bob@blockpages.example` | **General User** (Editor / Viewer / Independent Workspace) | Active |
 
 > **Security Notice:** Production passwords for these demo accounts are **not stored in this repository** and are provided separately to reviewers.
 
@@ -174,12 +176,12 @@ Live demonstration content has been created and preserved on Production for imme
 
 | Page Title | URL | Owner / Sharing | Publish Status | Blocks |
 |---|---|---|---|---|
-| **A Developer’s Journey — Building Block Pages** *(Main Demo Blog)* | [Public Blog](https://block-pages-mauve.vercel.app/p/a-developer-s-journey-building-block-pages-1a7886d4) · [Editor](https://block-pages-mauve.vercel.app/pages/412747ba-c803-4ee8-a446-dca8649ccb22) | `alice@blockpages.local` (Owner) · `bob@blockpages.local` (**EDITOR**) | **Published** | **28** (all 6 types, H1–H3, 3-level nested toggle, 2 Cloudinary diagrams, revision history) |
-| **Demo — Viewer Access** | [Open Page](https://block-pages-mauve.vercel.app/pages/6d01e0c1-9569-4abe-957b-a83603cc9bf0) | `alice@blockpages.local` (Owner) · `bob@blockpages.local` (**VIEWER**) | Unpublished | **3** |
-| **Demo — Private Workspace** | [Open Page](https://block-pages-mauve.vercel.app/pages/dfaf02ea-44f1-4de9-b6ec-0b5c33bebf6d) | `alice@blockpages.local` (Private) | Unpublished | **2** |
-| **Demo — Block Movement & Nested Toggles** | [Open Page](https://block-pages-mauve.vercel.app/pages/0b251d80-ddff-4738-a115-d3ce098f9779) | `alice@blockpages.local` (Private) | Unpublished | **6** (includes cross-page moved block & nested toggle) |
-| **Demo — Trash & Revision History** | [Open Page](https://block-pages-mauve.vercel.app/pages/157d1abe-4e39-4fcf-96df-82c48f7e9cc6) | `alice@blockpages.local` (Private) | Unpublished | **2 active + 2 in Trash** |
-| **Demo — Bob's Workspace** | [Open Page](https://block-pages-mauve.vercel.app/pages/ce1bda61-8098-4383-bbad-ac4596a74784) | `bob@blockpages.local` (Private) | Unpublished | **3** |
+| **A Developer’s Journey — Building Block Pages** *(Main Demo Blog)* | [Public Blog](https://block-pages-mauve.vercel.app/p/a-developer-s-journey-building-block-pages-1a7886d4) · [Editor](https://block-pages-mauve.vercel.app/pages/412747ba-c803-4ee8-a446-dca8649ccb22) | `alice@blockpages.example` (Owner) · `bob@blockpages.example` (**EDITOR**) | **Published** | **28** (all 6 types, H1–H3, 3-level nested toggle, 2 Cloudinary diagrams, revision history) |
+| **Demo — Viewer Access** | [Open Page](https://block-pages-mauve.vercel.app/pages/6d01e0c1-9569-4abe-957b-a83603cc9bf0) | `alice@blockpages.example` (Owner) · `bob@blockpages.example` (**VIEWER**) | Unpublished | **3** |
+| **Demo — Private Workspace** | [Open Page](https://block-pages-mauve.vercel.app/pages/dfaf02ea-44f1-4de9-b6ec-0b5c33bebf6d) | `alice@blockpages.example` (Private) | Unpublished | **2** |
+| **Demo — Block Movement & Nested Toggles** | [Open Page](https://block-pages-mauve.vercel.app/pages/0b251d80-ddff-4738-a115-d3ce098f9779) | `alice@blockpages.example` (Private) | Unpublished | **6** (includes cross-page moved block & nested toggle) |
+| **Demo — Trash & Revision History** | [Open Page](https://block-pages-mauve.vercel.app/pages/157d1abe-4e39-4fcf-96df-82c48f7e9cc6) | `alice@blockpages.example` (Private) | Unpublished | **2 active + 2 in Trash** |
+| **Demo — Bob's Workspace** | [Open Page](https://block-pages-mauve.vercel.app/pages/ce1bda61-8098-4383-bbad-ac4596a74784) | `bob@blockpages.example` (Private) | Unpublished | **3** |
 
 ---
 
@@ -192,7 +194,7 @@ Interactive documentation is available at **[Swagger UI](https://block-pages-bac
 curl -X POST https://block-pages-backend.onrender.com/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{
-    "email": "alice@blockpages.local",
+    "email": "alice@blockpages.example",
     "password": "<YOUR_PASSWORD>"
   }'
 ```
