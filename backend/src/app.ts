@@ -21,9 +21,13 @@ export function createApp() {
 
   app.set('trust proxy', 1);
   app.use(helmet());
+  const allowedCorsOrigins = env.CORS_ORIGIN.split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(',').map((origin) => origin.trim()),
+      origin: allowedCorsOrigins,
       credentials: true,
     })
   );

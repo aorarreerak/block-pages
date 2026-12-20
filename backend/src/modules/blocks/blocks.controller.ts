@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { sendSuccess } from '../../utils/apiResponse';
 import { AppError } from '../../utils/appError';
+import { attachSignedImageUrls } from '../uploads/imageAccess';
 import {
   CreateBlockInput,
   ListRevisionsQuery,
@@ -47,6 +48,11 @@ export async function createBlockHandler(req: Request, res: Response, next: Next
       req.user!,
       req.body as CreateBlockInput
     );
+    attachSignedImageUrls(req, block, {
+      scope: 'page',
+      pageId: block.pageId,
+      uid: req.user!.id,
+    });
     return sendSuccess(res, block, 201);
   } catch (err) {
     return next(err);
@@ -56,6 +62,11 @@ export async function createBlockHandler(req: Request, res: Response, next: Next
 export async function getBlockByIdHandler(req: Request, res: Response, next: NextFunction) {
   try {
     const block = await getBlockById(req.params.id as string, req.user!);
+    attachSignedImageUrls(req, block, {
+      scope: 'page',
+      pageId: block.pageId,
+      uid: req.user!.id,
+    });
     return sendSuccess(res, block, 200);
   } catch (err) {
     return next(err);
@@ -69,6 +80,11 @@ export async function updateBlockHandler(req: Request, res: Response, next: Next
       req.user!,
       req.body as UpdateBlockInput
     );
+    attachSignedImageUrls(req, block, {
+      scope: 'page',
+      pageId: block.pageId,
+      uid: req.user!.id,
+    });
     return sendSuccess(res, block, 200);
   } catch (err) {
     return next(err);
@@ -82,6 +98,11 @@ export async function moveBlockHandler(req: Request, res: Response, next: NextFu
       req.user!,
       req.body as MoveBlockInput
     );
+    attachSignedImageUrls(req, block, {
+      scope: 'page',
+      pageId: block.pageId,
+      uid: req.user!.id,
+    });
     return sendSuccess(res, block, 200);
   } catch (err) {
     return next(err);

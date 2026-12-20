@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { sendSuccess } from '../../utils/apiResponse';
+import { attachSignedImageUrls } from '../uploads/imageAccess';
 import {
   CreatePageInput,
   ListPagesQuery,
@@ -42,6 +43,11 @@ export async function listPagesHandler(req: Request, res: Response, next: NextFu
 export async function getPageByIdHandler(req: Request, res: Response, next: NextFunction) {
   try {
     const page = await getPageById(req.pageContext!);
+    attachSignedImageUrls(req, page, {
+      scope: 'page',
+      pageId: req.pageContext!.page.id,
+      uid: req.user!.id,
+    });
     return sendSuccess(res, page, 200);
   } catch (err) {
     return next(err);
@@ -50,7 +56,9 @@ export async function getPageByIdHandler(req: Request, res: Response, next: Next
 
 export async function getPublicPageHandler(req: Request, res: Response, next: NextFunction) {
   try {
-    const page = await getPublicPageBySlug(req.params.slug as string);
+    const slug = req.params.slug as string;
+    const page = await getPublicPageBySlug(slug);
+    attachSignedImageUrls(req, page, { scope: 'public', slug });
     return sendSuccess(res, page, 200);
   } catch (err) {
     return next(err);

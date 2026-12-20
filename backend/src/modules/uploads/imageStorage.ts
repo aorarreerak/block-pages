@@ -116,6 +116,7 @@ export async function uploadImageToStorage(
       {
         folder: 'block-pages',
         resource_type: 'image',
+        type: 'authenticated',
         format: extensionForMime(mimeType),
       },
       (error, result) => {
@@ -124,13 +125,77 @@ export async function uploadImageToStorage(
             new AppError(502, 'IMAGE_UPLOAD_FAILED', 'Failed to upload image to Cloudinary.')
           );
         }
+        // Strip the delivery signature so the stored canonical URL cannot be accessed directly without authorization
+        const unsignedCanonicalUrl = result.secure_url.replace(/\/s--[^/]+--\//, '/');
         return resolve({
           publicId: result.public_id,
-          url: result.secure_url,
+          url: unsignedCanonicalUrl,
         });
       }
     );
 
     stream.end(buffer);
   });
+}
+
+const TEST_STUB_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+export async function fetchImageFromStorage(asset: {
+  publicId: string;
+  url: string;
+  mimeType: string;
+}): Promise<{ buffer: Buffer; contentType: string }> {
+  if (env.NODE_ENV === 'test') {
+    return { buffer: TEST_STUB_PNG, contentType: asset.mimeType || 'image/png' };
+  }
+
+  if (!isCloudinaryConfigured()) {
+    throw new AppError(
+      503,
+      'STORAGE_NOT_CONFIGURED',
+      'Cloudinary credentials are not configured on the server.'
+    );
+  }
+
+  cloudinary.config({
+    cloud_name: env.CLOUDINARY_CLOUD_NAME,
+    api_key: env.CLOUDINARY_API_KEY,
+    api_secret: env.CLOUDINARY_API_SECRET,
+    secure: true,
+  });
+
+  const isAuthenticatedAsset = asset.url.includes('/image/authenticated/');
+  let targetUrl = asset.url;
+
+  if (isAuthenticatedAsset) {
+    const ext =
+      asset.mimeType === 'image/jpeg'
+        ? 'jpg'
+        : asset.mimeType === 'image/webp'
+          ? 'webp'
+          : 'png';
+    const versionMatch = asset.url.match(/\/v(\d+)\//);
+    targetUrl = cloudinary.url(asset.publicId, {
+      resource_type: 'image',
+      type: 'authenticated',
+      format: ext,
+      sign_url: true,
+      secure: true,
+      ...(versionMatch ? { version: versionMatch[1] } : {}),
+    });
+  }
+
+  const upstream = await fetch(targetUrl);
+  if (!upstream.ok) {
+    throw new AppError(502, 'IMAGE_FETCH_FAILED', 'Failed to retrieve image from storage.');
+  }
+
+  const arrayBuffer = await upstream.arrayBuffer();
+  return {
+    buffer: Buffer.from(arrayBuffer),
+    contentType: upstream.headers.get('content-type') || asset.mimeType || 'application/octet-stream',
+  };
 }

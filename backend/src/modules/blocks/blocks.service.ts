@@ -1,6 +1,7 @@
 import { Block, BlockType, Prisma, RevisionAction, UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { resolveEffectivePageRole } from '../../middlewares/pagePermission.middleware';
+import { isSignedProxyUrlForAsset } from '../uploads/imageAccess';
 import { sseHub } from '../realtime/sseHub';
 import { SafeUser } from '../../types/express';
 import { AppError } from '../../utils/appError';
@@ -267,7 +268,7 @@ async function resolveVerifiedImageAsset(
     );
   }
 
-  if (url && asset.url !== url) {
+  if (url && asset.url !== url && !isSignedProxyUrlForAsset(url, asset.id)) {
     throw new AppError(
       400,
       'INVALID_ASSET_REFERENCE',

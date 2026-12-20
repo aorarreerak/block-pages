@@ -47,6 +47,17 @@ if (config.NODE_ENV === 'production') {
     errors.push('DATABASE_URL is required in production.');
   }
 
+  if (!config.DIRECT_URL) {
+    errors.push('DIRECT_URL is required in production for Prisma migrations (e.g. Neon direct connection).');
+  }
+
+  const corsOrigins = config.CORS_ORIGIN.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (corsOrigins.length === 0 || corsOrigins.includes('*')) {
+    errors.push('CORS_ORIGIN in production must specify explicit origin(s) and must not be "*".');
+  }
+
   if (config.JWT_SECRET.length < 32 || INSECURE_DEFAULTS.has(config.JWT_SECRET)) {
     errors.push(
       'JWT_SECRET in production must be at least 32 characters and must not use a default/example value.'
