@@ -373,6 +373,8 @@ export function BlockItem({
                 <img
                   src={url}
                   alt={alt}
+                  loading="lazy"
+                  decoding="async"
                   className="mx-auto max-h-96 w-full object-contain"
                 />
               </div>

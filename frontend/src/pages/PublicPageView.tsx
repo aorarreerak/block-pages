@@ -76,7 +76,13 @@ function PublicBlockRenderer({ block }: { block: PublicBlockTreeNode }) {
         <figure className="space-y-2">
           {url && (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-              <img src={url} alt={alt} className="mx-auto max-h-96 w-full object-contain" />
+              <img
+                src={url}
+                alt={alt}
+                loading="lazy"
+                decoding="async"
+                className="mx-auto max-h-96 w-full object-contain"
+              />
             </div>
           )}
           {caption && (

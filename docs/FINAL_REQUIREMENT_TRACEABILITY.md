@@ -12,13 +12,13 @@
 | 2. Login & Token Authentication | 3 | 3 | 0 | 0 |
 | 3. Role & Backend Authorization | 4 | 4 | 0 | 0 |
 | 4. Page Management, Sharing & Public Page | 7 | 7 | 0 | 0 |
-| 5. Block Management (6 Types, Tree, Ordering, Move, Delete/Restore, 409, Revisions) | 15 | 14 | 0 | 1 (Live Cloudinary) |
+| 5. Block Management (6 Types, Tree, Ordering, Move, Delete/Restore, 409, Revisions) | 15 | 15 | 0 | 0 |
 | 6. Search | 2 | 2 | 0 | 0 |
 | 7. Optional Features (SSE, OpenAPI, Unit Tests, Docker Compose) | 4 | 4 | 0 | 0 |
 | 8. Deployment & Submission Deliverables | 3 | 0 | 0 | 3 (รอ Phase ถัดไป) |
-| **รวมทั้งหมด** | **43** | **39** | **0** | **4** |
+| **รวมทั้งหมด** | **43** | **40** | **0** | **3** |
 
-> **หมายเหตุ:** รายการ `NOT VERIFIED` 4 ข้อ ได้แก่ (1) **Live Cloudinary Upload** (เนื่องจากยังไม่ได้ตั้งค่า Cloudinary Credentials จริง — ทดสอบผ่าน Test Storage Adapter ใน Automated Tests แล้ว) และ (2–4) **Cloud Production Deployment** (GitHub Repo Link, Live Deployed URL และ Production Test Accounts ซึ่งอยู่นอกขอบเขต Phase 7 ตามคำสั่งให้หยุดรอ Cloudinary Live Verification & Production Deployment)
+> **หมายเหตุ:** รายการ `NOT VERIFIED` คงเหลือ 3 ข้อเฉพาะส่วน **Cloud Production Deployment** (`DEP-1` ถึง `DEP-3`: GitHub Repo Link, Live Deployed URL และ Production Test Accounts) ส่วน **Live Cloudinary Upload (`FR-5.4b`)** ได้รับการทดสอบจริงครบถ้วนแล้วใน Phase 9A (`PASS`)
 
 ---
 
@@ -71,7 +71,7 @@
 | FR-5.2 | `text`: `text` ไม่เกิน 10,000 ตัวอักษร | `blocks.schema.ts` (`textDataSchema`), `BlockItem.tsx` | `blocks.test.ts`, Playwright E2E Test 3 | **PASS** |
 | FR-5.3 | `post`: `title` บังคับ, `body`, `tags` ไม่เกิน 5 อัน, ระบบบันทึกชื่อผู้เขียนและวันที่สร้างเอง | `blocks.schema.ts` (`postDataSchema`), `blocks.service.ts` L312–318 & L452–462 | `blocks.test.ts` (server-managed authorName/createdAt immutable), Playwright E2E Test 3 | **PASS** |
 | FR-5.4 | `image`: `url, alt, caption` อัปโหลดผ่านระบบ (JPG/PNG/WebP <= 5 MB) — API & Test Storage | `POST /api/uploads/images` (`uploads.controller.ts`, `imageStorage.ts`), `resolveVerifiedImageAsset` | `phase4c.test.ts`, `phase7Audit.test.ts` (5 MB exact / >5 MB / 0 B / corrupt / spoofed MIME / RBAC) | **PASS** |
-| FR-5.4b | `image`: Live Cloudinary Production Storage Upload | `imageStorage.ts` (`cloudinary.uploader.upload_stream`) | ยังไม่ได้ตั้งค่า Cloudinary Credentials จริง | **NOT VERIFIED** |
+| FR-5.4b | `image`: Live Cloudinary Production Storage Upload | `imageStorage.ts` (`cloudinary.uploader.upload_stream`), `docker-compose.yml` (`env_file`), `BlockItem.tsx` & `PublicPageView.tsx` (`loading="lazy" decoding="async"`) | Phase 9A Live Verification: 14/14 API tests (JPG/PNG/WebP/1.03MB, rejections, DB, Public Page, RBAC/Ownership) + 7/7 Playwright Live Browser tests (Upload, Reload, Access Denied, Public `/p/:slug`, 0 errors) | **PASS** |
 | FR-5.5 | `checklist`: `items (text, done)` ไม่เกิน 50 รายการ | `blocks.schema.ts` (`checklistDataSchema`), `BlockItem.tsx` | `blocks.test.ts` (50 ok, 51 rejected), Playwright E2E Test 3 | **PASS** |
 | FR-5.6 | `toggle`: `title, collapsed`, มี Block ลูกได้ ซ้อนได้สูงสุด 3 ชั้น | `blocks.schema.ts`, `blocks.service.ts` (`MAX_TOGGLE_DEPTH = 3`) | `blocks.test.ts`, `blocksMoveDeleteRestore.test.ts`, Playwright E2E Test 3 | **PASS** |
 | FR-5.7 | Create เพิ่ม Block ในตำแหน่งที่ต้องการ (บนสุด, ต่อจาก Block ใด, ภายใน toggle) | `POST /api/pages/:pageId/blocks` (`position`, `afterBlockId`, `beforeBlockId`, `parentId`) | `blocks.test.ts`, Playwright E2E Test 3 | **PASS** |

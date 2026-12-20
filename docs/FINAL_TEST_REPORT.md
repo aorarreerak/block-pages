@@ -11,9 +11,9 @@
 | **Backend Automated Tests** (Vitest + Supertest) | Docker `node:22-alpine` + `block_pages_test` | 9 | **38 / 38** | ~39.9s | **PASS** |
 | **Playwright Full-Stack E2E** (Chromium) | Docker `mcr.microsoft.com/playwright:v1.52.0-noble` + Live Frontend/Backend/DB | 1 | **8 / 8** | 44.3s | **PASS** |
 | **Backend Typecheck & Build** (`tsc --noEmit && tsc`) | Docker `node:22-alpine` | — | **0 Errors** | ~5.5s | **PASS** |
-| **Frontend Typecheck & Build** (`tsc -b && vite build`) | Docker `node:22-alpine` | — | **0 Errors** | 5.81s | **PASS** |
-| **Docker Compose Validation** (`docker compose config`) | Host Docker Engine | 1 | **Valid** | <1s | **PASS** |
-| **Live Cloudinary Storage Upload** | ยังไม่ได้ตั้งค่า Credentials จริง | — | — | — | **NOT VERIFIED** |
+| **Frontend Typecheck & Build** (`tsc -b && vite build`) | Docker `node:22-alpine` | — | **0 Errors** | 4.80s | **PASS** |
+| **Docker Compose Validation** (`docker compose config --quiet`) | Host Docker Engine | 1 | **Valid** | <1s | **PASS** |
+| **Live Cloudinary Storage Integration (Phase 9A)** | Live Cloudinary + Docker Backend/Frontend + Local Dev DB | 2 (API + Playwright) | **21 / 21** (14 API + 7 Playwright) | ~55s | **PASS** |
 
 ---
 
@@ -67,4 +67,19 @@
 | ไฟล์ HTML/XSS ปลอมนามสกุล `.png` | **PASS** (`400 INVALID_FILE_SIGNATURE`) | Magic bytes validation |
 | Unauthenticated / Viewer / Outsider Upload | **PASS** (`401` / `403`) | Auth + Page Permission check |
 | Asset Ownership & External URL Rejection | **PASS** (`403` / `400 IMAGE_NOT_UPLOADED`) | `resolveVerifiedImageAsset` |
-| **Live Cloudinary Production Upload** | **NOT VERIFIED** | รอการตั้งค่า `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
+| **Live Cloudinary Production Upload (Phase 9A)** | **PASS** (`201` + CDN `200`) | Live Cloudinary (`cloudinary.api.ping()` `ok`, JPG `1376ms`, PNG `1436ms`, WebP `782ms`, Large PNG `1.03 MB` `2365ms`, CDN `immutable, max-age=2592000`) |
+
+---
+
+## 5. รายละเอียดการทดสอบ Phase 9A — Live Cloudinary Integration
+
+- **Environment & Docker Compose:** เพิ่ม `env_file` (`./backend/.env`, `required: false`) ใน `docker-compose.yml` และลบค่า default ว่างที่เคยทับตัวแปร `CLOUDINARY_*` เพื่อให้ `block-pages-backend` รับ Credentials จริงได้โดยไม่กระทบ `DATABASE_URL` ภายใน Docker Network
+- **Live Cloudinary API Verification (14/14 PASS):**
+  - อัปโหลดไฟล์จริงขึ้น Cloudinary (`folder: block-pages`, HTTPS `res.cloudinary.com`) ครบทั้ง **JPG**, **PNG**, **WebP** และ **Large PNG (1.03 MB <= 5 MB)** ทุกไฟล์ตอบ `201` และโหลดผ่าน Cloudinary CDN ได้ `200 OK` พร้อม Header `cache-control: private, no-transform, immutable, max-age=2592000`
+  - ปฏิเสธไฟล์ไม่ถูกต้องครบทุกกรณี: `> 5 MB` (`413 FILE_TOO_LARGE`), `0 bytes` (`400 EMPTY_FILE`), MIME ต้องห้าม `txt/svg/gif` (`400 INVALID_FILE_TYPE`), ไฟล์ปลอม/XSS HTML/MIME mismatch/truncated (`400 INVALID_FILE_SIGNATURE`)
+  - สร้าง `IMAGE` Block บันทึกลง Database ถูกต้อง, Publish แล้วแสดงรูปบน Public Page (`/api/public/pages/:slug`) โดยไม่รั่วไหล PII, Unpublish แล้วตอบ `404`
+  - ตรวจสิทธิ์ & Asset Ownership: Unauthenticated (`401`), Outsider (`403`), Viewer upload (`403`) / read (`200`), External URL (`400 IMAGE_NOT_UPLOADED`), อ้างอิง Asset ของผู้อื่นข้ามหน้า (`403 UNAUTHORIZED_ASSET_REFERENCE`), URL ไม่ตรง Asset (`400 INVALID_ASSET_REFERENCE`), Editor แก้ไข `alt`/`caption` และอัปโหลดเพิ่มได้ (`200`/`201`), Revoke แล้วถูกปฏิเสธทันที (`403`)
+- **Playwright Live Browser Verification (7/7 PASS):**
+  - ทดสอบผ่านหน้าเว็บจริง (`ImageUploadModal`): ปฏิเสธ `.txt` ฝั่ง Client, อัปโหลด PNG ขึ้น Cloudinary จริง (`1443ms`) พร้อมแสดง Preview (`160x120`), สร้าง Image Block (`201`), Reload แล้วยังแสดงรูปและ Caption ครบ (`0ms` browser cache hit), ผู้ไม่มีสิทธิ์เห็น `Access Denied` และไม่พบรูป (`0 images`), เปิด Public Page `/p/:slug` ใน Unauthenticated Context รูปโหลดสมบูรณ์ (`70ms`, `872 B`, 0 PII), **0 `pageerror` & 0 `5xx`**
+- **Image Loading Performance Optimization:** เพิ่ม `loading="lazy"` และ `decoding="async"` ให้ `<img>` ใน `frontend/src/components/editor/BlockItem.tsx` และ `frontend/src/pages/PublicPageView.tsx` แล้ว build/verify ผ่าน Playwright จริง (`0` TypeScript/Vite build errors)
+- **Cleanup:** ล้างข้อมูลและรูปภาพทดสอบทั้งหมดทั้งใน Cloudinary (`uploader.destroy(..., { invalidate: true })`) และ Local Development Database (`0` test assets/pages/users คงเหลือ) โดยไม่กระทบข้อมูลเดิมในระบบ

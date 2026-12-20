@@ -27,6 +27,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    env_file:
+      - path: ./backend/.env
+        required: false
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 4000
@@ -35,9 +38,6 @@ services:
       DIRECT_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-block_pages_dev}?schema=public
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-in-env-at-least-32-chars}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
-      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
-      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
 
