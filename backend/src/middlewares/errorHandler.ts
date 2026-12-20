@@ -42,8 +42,7 @@ export function errorHandler(
         res,
         409,
         'CONFLICT',
-        'A record with the provided unique value already exists.',
-        err.meta
+        'A record with the provided unique value already exists.'
       );
     }
     if (err.code === 'P2025') {

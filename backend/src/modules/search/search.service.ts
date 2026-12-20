@@ -12,6 +12,7 @@ interface SearchRow {
   block_type: BlockType;
   search_text: string;
   updated_at: Date;
+  total_count: bigint | number;
 }
 
 interface CountRow {
@@ -101,56 +102,60 @@ export async function searchBlocks(actor: SafeUser, query: SearchQuery) {
         ${pageFilterSql}
       `;
 
-  // Top-down recursive CTE guarantees both deleted blocks AND any block under a deleted parent are excluded at DB level
-  const [countRows, rows] = await Promise.all([
-    prisma.$queryRaw<CountRow[]>`
+  // Single recursive CTE query using COUNT(*) OVER() avoids scanning the tree twice
+  const rows = await prisma.$queryRaw<SearchRow[]>`
+    WITH RECURSIVE
+    accessible_pages AS (${accessiblePagesCte}),
+    active_blocks AS (
+      SELECT b.id, b.page_id, ap.title AS page_title, b.type, b.search_text, b.updated_at
+      FROM blocks b
+      INNER JOIN accessible_pages ap ON ap.id = b.page_id
+      WHERE b.parent_id IS NULL AND b.deleted_at IS NULL
+      UNION ALL
+      SELECT c.id, c.page_id, ab.page_title, c.type, c.search_text, c.updated_at
+      FROM blocks c
+      INNER JOIN active_blocks ab ON c.parent_id = ab.id
+      WHERE c.deleted_at IS NULL
+    )
+    SELECT
+      page_id,
+      page_title,
+      id AS block_id,
+      type AS block_type,
+      search_text,
+      updated_at,
+      COUNT(*) OVER()::bigint AS total_count
+    FROM active_blocks
+    WHERE search_text ILIKE ${pattern} ESCAPE '\\'
+    ORDER BY updated_at DESC, block_id ASC
+    LIMIT ${limit}
+    OFFSET ${offset}
+  `;
+
+  let total = rows.length > 0 ? Number(rows[0].total_count) : 0;
+
+  // Fallback count only when requesting an out-of-range page beyond total results
+  if (rows.length === 0 && offset > 0) {
+    const countRows = await prisma.$queryRaw<CountRow[]>`
       WITH RECURSIVE
       accessible_pages AS (${accessiblePagesCte}),
       active_blocks AS (
-        SELECT b.id, b.page_id, ap.title AS page_title, b.type, b.search_text, b.updated_at
+        SELECT b.id, b.page_id, b.search_text
         FROM blocks b
         INNER JOIN accessible_pages ap ON ap.id = b.page_id
         WHERE b.parent_id IS NULL AND b.deleted_at IS NULL
         UNION ALL
-        SELECT c.id, c.page_id, ab.page_title, c.type, c.search_text, c.updated_at
+        SELECT c.id, c.page_id, c.search_text
         FROM blocks c
         INNER JOIN active_blocks ab ON c.parent_id = ab.id
         WHERE c.deleted_at IS NULL
       )
       SELECT COUNT(*)::bigint AS total
       FROM active_blocks
-      WHERE search_text ILIKE ${pattern} ESCAPE '\'
-    `,
-    prisma.$queryRaw<SearchRow[]>`
-      WITH RECURSIVE
-      accessible_pages AS (${accessiblePagesCte}),
-      active_blocks AS (
-        SELECT b.id, b.page_id, ap.title AS page_title, b.type, b.search_text, b.updated_at
-        FROM blocks b
-        INNER JOIN accessible_pages ap ON ap.id = b.page_id
-        WHERE b.parent_id IS NULL AND b.deleted_at IS NULL
-        UNION ALL
-        SELECT c.id, c.page_id, ab.page_title, c.type, c.search_text, c.updated_at
-        FROM blocks c
-        INNER JOIN active_blocks ab ON c.parent_id = ab.id
-        WHERE c.deleted_at IS NULL
-      )
-      SELECT
-        page_id,
-        page_title,
-        id AS block_id,
-        type AS block_type,
-        search_text,
-        updated_at
-      FROM active_blocks
-      WHERE search_text ILIKE ${pattern} ESCAPE '\'
-      ORDER BY updated_at DESC, block_id ASC
-      LIMIT ${limit}
-      OFFSET ${offset}
-    `,
-  ]);
-
-  const total = Number(countRows[0]?.total ?? 0);
+      WHERE search_text ILIKE ${pattern} ESCAPE '\\'
+    `;
+    total = Number(countRows[0]?.total ?? 0);
+  }
 
   const items = rows.map((row) => ({
     pageId: row.page_id,

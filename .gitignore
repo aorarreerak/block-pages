@@ -17,10 +17,12 @@ frontend/.env.*
 # Dependencies
 node_modules/
 
-# Build outputs
+# Build & test outputs
 dist/
 build/
 coverage/
+test-results/
+playwright-report/
 
 # Logs
 logs/

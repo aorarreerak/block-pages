@@ -1,0 +1,12 @@
+{
+  "name": "block-pages-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.52.0",
+    "@types/node": "^22.14.0"
+  }
+}

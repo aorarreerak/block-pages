@@ -138,7 +138,8 @@ export function BlockItem({
   }
 
   function handleDragOver(e: DragEvent, mode: 'after' | 'inside') {
-    if (!editable || !draggedBlockId || draggedBlockId === block.id) return;
+    if (!editable || draggedBlockId === block.id) return;
+    if (!draggedBlockId && !e.dataTransfer.types.includes('text/plain')) return;
     e.preventDefault();
     e.stopPropagation();
     setDragOverMode(mode);

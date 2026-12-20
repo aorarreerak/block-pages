@@ -1201,12 +1201,19 @@ export async function listBlockRevisions(
   } else if (referencedPageIds.size > 0) {
     const pages = await prisma.page.findMany({
       where: { id: { in: Array.from(referencedPageIds) } },
-      select: { id: true, ownerId: true },
+      select: {
+        id: true,
+        ownerId: true,
+        permissions: {
+          where: { userId: actor.id },
+          select: { role: true },
+        },
+      },
     });
 
     for (const p of pages) {
-      const role = await resolveEffectivePageRole(p.id, p.ownerId, actor.id, actor.role);
-      pageAccessCache.set(p.id, role !== null);
+      const hasAccess = p.ownerId === actor.id || p.permissions.length > 0;
+      pageAccessCache.set(p.id, hasAccess);
     }
     for (const pid of referencedPageIds) {
       if (!pageAccessCache.has(pid)) {

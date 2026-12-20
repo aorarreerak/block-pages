@@ -127,6 +127,35 @@ export async function computeInsertSortOrder(
     excludeBlockId,
   } = params;
 
+  // Fast path: top/bottom insert without an anchor only needs the single min/max sibling
+  if (!afterBlockId && !beforeBlockId) {
+    const edgeSibling = await tx.block.findFirst({
+      where: {
+        pageId,
+        parentId,
+        deletedAt: null,
+        ...(excludeBlockId ? { id: { not: excludeBlockId } } : {}),
+      },
+      orderBy:
+        position === 'top'
+          ? [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+          : [{ sortOrder: 'desc' }, { createdAt: 'desc' }],
+      select: { sortOrder: true },
+    });
+
+    if (!edgeSibling) {
+      return { sortOrder: ORDER_STEP, rebalanced: false };
+    }
+
+    return {
+      sortOrder:
+        position === 'top'
+          ? edgeSibling.sortOrder.minus(ORDER_STEP)
+          : edgeSibling.sortOrder.plus(ORDER_STEP),
+      rebalanced: false,
+    };
+  }
+
   let siblings = await tx.block.findMany({
     where: {
       pageId,
