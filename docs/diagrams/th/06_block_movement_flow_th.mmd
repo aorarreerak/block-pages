@@ -1,0 +1,19 @@
+flowchart TD
+    Start["POST /api/blocks/:id/move\n{ targetPageId?, targetParentId?, position / afterBlockId / beforeBlockId, version }"] --> Auth["ตรวจสิทธิ์แก้ไขของ Page ต้นทาง\n(และ Page ปลายทางกรณีข้าม Page)"]
+    Auth --> Tx["เริ่ม PostgreSQL Transaction"]
+    Tx --> TreeLock["ขอ Page Tree Advisory Locks\nตามลำดับที่เรียงไว้คงที่\n(lockPageTreesSorted)"]
+    TreeLock --> SibLock["ขอ Sibling Container Locks\nตามลำดับที่เรียงไว้คงที่\n(lockSiblingContainersSorted)"]
+    SibLock --> Subtree["Recursive CTE: fetchSubtreeAll(blockId)"]
+    Subtree --> Cycle{"targetParentId อยู่ใน\nsubtreeIdSet หรือไม่?"}
+    Cycle -->|ใช่| ErrCycle["400 CIRCULAR_REFERENCE"]
+    Cycle -->|ไม่ใช่| Depth{"ancestorToggleDepth +\nsubtreeMaxToggleDepth > 3?"}
+    Depth -->|ใช่| ErrDepth["400 MAX_TOGGLE_DEPTH_EXCEEDED"]
+    Depth -->|ไม่ใช่| Order["คำนวณ Fractional sortOrder\n(O(1) สำหรับ top/bottom; กึ่งกลางสำหรับ between;\nRebalance เฉพาะกลุ่มเมื่อ gap <= 1e-12)"]
+    Order --> OptLock["อัปเดต Root Block แบบ Atomic\nWHERE id = blockId AND version = expected\nSET version = version + 1"]
+    OptLock -->|count = 0| Err409["409 VERSION_CONFLICT\n(ส่งคืน currentVersion)"]
+    OptLock -->|count = 1| CrossPage{"ย้ายข้าม Page\nหรือไม่?"}
+    CrossPage -->|ใช่| UpdateKids["อัปเดต pageId ของ Block ลูกทั้งหมด\nแบบ Atomic ใน Transaction เดียวกัน"]
+    CrossPage -->|ไม่ใช่| Rev["บันทึก BlockRevision (action = MOVE,\nbeforeData, afterData, editedById)"]
+    UpdateKids --> Rev
+    Rev --> Commit["Commit Transaction"]
+    Commit --> SSE["ส่ง SSE หลัง Commit สำเร็จ\n(block:moved หรือแยกส่ง\nblock:moved_out + block:moved_in)"]

@@ -1,0 +1,27 @@
+flowchart TD
+    Page["Page Root\n(parentId = null, toggleDepth = 0)"]
+    H1["HEADING Block\n(sortOrder = 1024)"]
+    T1["TOGGLE Level 1\n(sortOrder = 2048, toggleDepth = 1)"]
+    P1["POST Block\n(sortOrder = 3072)"]
+
+    Txt1["TEXT Block\n(parentId = T1, sortOrder = 1024)"]
+    T2["TOGGLE Level 2\n(parentId = T1, sortOrder = 2048, toggleDepth = 2)"]
+
+    Chk1["CHECKLIST Block\n(parentId = T2, sortOrder = 1024)"]
+    T3["TOGGLE Level 3\n(parentId = T2, sortOrder = 2048, toggleDepth = 3)"]
+
+    Img1["IMAGE Block\n(parentId = T3, ALLOWED — non-toggle child)"]
+    T4["TOGGLE Level 4\n(REJECTED — 400 MAX_TOGGLE_DEPTH_EXCEEDED)"]
+
+    Page --> H1
+    Page --> T1
+    Page --> P1
+
+    T1 --> Txt1
+    T1 --> T2
+
+    T2 --> Chk1
+    T2 --> T3
+
+    T3 --> Img1
+    T3 -.->|Blocked by Backend & UI| T4

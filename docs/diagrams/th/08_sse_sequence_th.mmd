@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant ClientA as เบราว์เซอร์ A (Owner)
+    participant ClientB as เบราว์เซอร์ B (Editor)
+    participant Auth as Auth & PagePermission MW
+    participant Hub as In-Memory SseHub
+    participant Service as Blocks / Pages Service
+
+    ClientB->>Auth: GET /api/pages/:id/events<br/>Header: Authorization: Bearer <JWT>
+    Note right of ClientB: ปฏิเสธการส่ง Token ผ่าน Query String<br/>(400 TOKEN_IN_QUERY_FORBIDDEN)
+    Auth->>Auth: ตรวจ JWT + สถานะ isActive ใน DB + PageRole >= VIEWER
+    Auth->>Hub: sseHub.subscribe(pageId, userId, res, tokenExpMs)
+    Hub-->>ClientB: 200 text/event-stream<br/>retry: 3000 + event: connected
+    Hub-->>ClientB: : heartbeat (ทุก 25 วินาที)
+
+    ClientA->>Service: PATCH /api/blocks/:blockId
+    Service->>Service: Commit PostgreSQL Transaction
+    Service->>Hub: broadcastToPage(pageId, "block:updated", payload)
+    Hub-->>ClientB: event: block:updated (ส่งหลัง Commit เท่านั้น)
+
+    ClientA->>Service: DELETE /api/pages/:id/permissions/:userB
+    Service->>Service: ลบแถว PagePermission ใน DB
+    Service->>Hub: disconnectUserFromPage(pageId, userB, "PERMISSION_REVOKED")
+    Hub-->>ClientB: event: access_revoked + ปิด Stream ทันที
+    Note over ClientB: หยุดการ Reconnect แสดง Toast แจ้งเตือน<br/>และนำทางออกจากหน้า Page

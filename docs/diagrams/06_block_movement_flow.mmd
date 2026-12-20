@@ -1,0 +1,19 @@
+flowchart TD
+    Start["POST /api/blocks/:id/move\n{ targetPageId?, targetParentId?, position / afterBlockId / beforeBlockId, version }"] --> Auth["Verify Edit Permission on Source Page\n(and Destination Page if Cross-Page)"]
+    Auth --> Tx["Begin PostgreSQL Transaction"]
+    Tx --> TreeLock["Acquire Page Tree Advisory Locks\nin Deterministic Sorted Order\n(lockPageTreesSorted)"]
+    TreeLock --> SibLock["Acquire Sibling Container Locks\nin Deterministic Sorted Order\n(lockSiblingContainersSorted)"]
+    SibLock --> Subtree["Recursive CTE: fetchSubtreeAll(blockId)"]
+    Subtree --> Cycle{"targetParentId in\nsubtreeIdSet?"}
+    Cycle -->|Yes| ErrCycle["400 CIRCULAR_REFERENCE"]
+    Cycle -->|No| Depth{"ancestorToggleDepth +\nsubtreeMaxToggleDepth > 3?"}
+    Depth -->|Yes| ErrDepth["400 MAX_TOGGLE_DEPTH_EXCEEDED"]
+    Depth -->|No| Order["Compute Fractional sortOrder\n(O(1) for top/bottom; midpoint for between;\nlocal rebalance only if gap <= 1e-12)"]
+    Order --> OptLock["Atomic Update Root Block\nWHERE id = blockId AND version = expected\nSET version = version + 1"]
+    OptLock -->|count = 0| Err409["409 VERSION_CONFLICT\n(Return currentVersion)"]
+    OptLock -->|count = 1| CrossPage{"Cross-Page\nMove?"}
+    CrossPage -->|Yes| UpdateKids["Update pageId for All Descendants\nAtomically in Same Transaction"]
+    CrossPage -->|No| Rev["Insert BlockRevision (action = MOVE,\nbeforeData, afterData, editedById)"]
+    UpdateKids --> Rev
+    Rev --> Commit["Commit Transaction"]
+    Commit --> SSE["Post-Commit SSE Broadcast\n(block:moved OR isolated\nblock:moved_out + block:moved_in)"]

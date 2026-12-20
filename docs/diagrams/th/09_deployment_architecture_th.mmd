@@ -1,0 +1,26 @@
+flowchart TB
+    subgraph Local["สถาปัตยกรรม Local Docker ปัจจุบัน (ทดสอบและยืนยันผลแล้ว)"]
+        direction LR
+        L_FE["block-pages-frontend\nNginx + React SPA\n(localhost:5173)"]
+        L_BE["block-pages-backend\nNode.js 22 + Express 5\n(localhost:4000)"]
+        L_PG[("block-pages-postgres\nPostgreSQL 16\n127.0.0.1:5433\n(block_pages_dev & block_pages_test)")]
+        L_TEST["Docker Test Runners\n(backend-test Vitest + Playwright E2E)"]
+
+        L_FE -->|REST + SSE| L_BE
+        L_BE --> L_PG
+        L_TEST --> L_FE
+        L_TEST --> L_BE
+        L_TEST --> L_PG
+    end
+
+    subgraph Cloud["แผนสถาปัตยกรรม Production Cloud (Planned — ยังไม่ได้ Deploy)"]
+        direction LR
+        C_Vercel["Vercel\nโฮสต์ React SPA\n(HTTPS + Global CDN)"]
+        C_Render["Render Web Service\nExpress Backend API\n(Single Instance + TLS)"]
+        C_Neon[("Neon Serverless PostgreSQL\nPooled DATABASE_URL และ\nDirect DIRECT_URL")]
+        C_Cloud["Cloudinary\nจัดเก็บรูปภาพ\n(รอทดสอบ Live Upload)"]
+
+        C_Vercel -->|HTTPS REST + SSE| C_Render
+        C_Render -->|Prisma ORM| C_Neon
+        C_Render -->|upload_stream| C_Cloud
+    end

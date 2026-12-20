@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    actor UserA as ผู้ใช้ A (Owner)
+    actor UserB as ผู้ใช้ B (Editor)
+    participant API as Express Backend
+    participant DB as PostgreSQL (blocks)
+
+    UserA->>API: GET /api/pages/:id
+    API-->>UserA: Block X (version = 1, text = "Initial")
+    UserB->>API: GET /api/pages/:id
+    API-->>UserB: Block X (version = 1, text = "Initial")
+
+    Note over UserB: ผู้ใช้ B พิมพ์ Draft ในหน้าจอ<br/>"User B Unsaved Draft" (dirty = true)
+
+    UserA->>API: PATCH /api/blocks/X { data: "User A Edit", version: 1 }
+    API->>DB: UPDATE blocks SET data=..., version=version+1 WHERE id=X AND version=1
+    DB-->>API: อัปเดตสำเร็จ 1 แถว (version = 2)
+    API->>DB: INSERT block_revisions (UPDATE, v2)
+    API-->>UserA: 200 OK (version = 2)
+    API--)UserB: SSE event: block:updated (version = 2)
+    Note over UserB: BlockItem คง Draft ที่ยังไม่บันทึกไว้<br/>เนื่องจาก dirty = true (baseVersion ยังเป็น 1)
+
+    UserB->>API: PATCH /api/blocks/X { data: "User B Unsaved Draft", version: 1 }
+    API->>DB: UPDATE blocks SET ... WHERE id=X AND version=1
+    DB-->>API: อัปเดต 0 แถว (เวอร์ชันล่าสุดคือ 2)
+    API-->>UserB: 409 VERSION_CONFLICT { expectedVersion: 1, currentVersion: 2 }
+    Note over UserB: แสดง ConflictModal พร้อม Draft ที่เก็บไว้<br/>+ ปุ่มคัดลอก Draft JSON และปุ่มโหลดเวอร์ชันล่าสุด

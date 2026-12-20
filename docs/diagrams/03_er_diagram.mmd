@@ -1,0 +1,84 @@
+erDiagram
+    users ||--o{ pages : "owns (owner_id)"
+    users ||--o{ page_permissions : "granted (user_id)"
+    users ||--o{ blocks : "creates (created_by_id)"
+    users ||--o{ blocks : "updates (updated_by_id)"
+    users ||--o{ blocks : "deletes (deleted_by_id)"
+    users ||--o{ block_revisions : "edits (edited_by_id)"
+    users ||--o{ uploaded_assets : "uploads (uploaded_by_id)"
+
+    pages ||--o{ page_permissions : "has (page_id)"
+    pages ||--o{ blocks : "contains (page_id)"
+
+    blocks ||--o{ blocks : "nests children (parent_id)"
+    blocks ||--o{ block_revisions : "tracks history (block_id)"
+
+    users {
+        uuid id PK
+        varchar_20 username
+        varchar_255 email UK
+        varchar_255 password_hash
+        UserRole role "SUPER_ADMIN | GENERAL_USER"
+        boolean is_active "default false"
+        timestamptz deleted_at "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    pages {
+        uuid id PK
+        varchar_255 title
+        uuid owner_id FK
+        boolean is_published "default false"
+        varchar_100 public_slug UK "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    page_permissions {
+        uuid id PK
+        uuid page_id FK "UK(page_id, user_id)"
+        uuid user_id FK "UK(page_id, user_id)"
+        PageRole role "EDITOR | VIEWER"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    blocks {
+        uuid id PK
+        uuid page_id FK
+        uuid parent_id FK "nullable self-ref"
+        BlockType type "HEADING|TEXT|POST|IMAGE|CHECKLIST|TOGGLE"
+        jsonb data
+        text search_text
+        decimal_30_15 sort_order
+        int version "default 1"
+        uuid created_by_id FK
+        uuid updated_by_id FK "nullable"
+        timestamptz deleted_at "nullable"
+        uuid deleted_by_id FK "nullable"
+        uuid deleted_root_id "nullable"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    block_revisions {
+        uuid id PK
+        uuid block_id FK
+        int version
+        RevisionAction action "CREATE|UPDATE|MOVE|DELETE|RESTORE"
+        jsonb before_data "nullable"
+        jsonb after_data "nullable"
+        uuid edited_by_id FK
+        timestamptz created_at
+    }
+
+    uploaded_assets {
+        uuid id PK
+        uuid uploaded_by_id FK
+        varchar_255 public_id UK
+        varchar_1024 url UK
+        varchar_50 mime_type
+        int size_bytes
+        timestamptz created_at
+    }

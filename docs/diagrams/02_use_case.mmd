@@ -1,0 +1,52 @@
+flowchart LR
+    Anon(["Unauthenticated Visitor"])
+    Viewer(["Page Viewer"])
+    Editor(["Page Editor"])
+    Owner(["Page Owner\n(General User)"])
+    Admin(["Super Admin"])
+
+    subgraph System["Block Pages System"]
+        UC_Reg["Register Account\n(Pending Activation)"]
+        UC_Login["Login & Get JWT"]
+        UC_PubRead["View Published Page\n(/p/:slug Read-Only)"]
+        UC_PageRead["View Page & Nested Block Tree"]
+        UC_Search["Permission-Based Search"]
+        UC_SSE["Receive Real-Time SSE Updates"]
+        UC_Rev["Inspect Block Revision History"]
+        UC_BlockEdit["Create / Edit / Reorder / Move /\nSoft-Delete / Restore Blocks"]
+        UC_Upload["Upload Image (JPG/PNG/WebP <= 5MB)"]
+        UC_PageTitle["Rename Page Title"]
+        UC_PageCRUD["Create & Delete Own Pages"]
+        UC_Share["Share Page & Manage\nEditor / Viewer Permissions"]
+        UC_Publish["Publish / Unpublish Page"]
+        UC_UserMgmt["Manage Users\n(List, Activate, Edit, Soft Delete)"]
+        UC_AdminAll["Manage All Workspace Pages"]
+    end
+
+    Anon --> UC_Reg
+    Anon --> UC_Login
+    Anon --> UC_PubRead
+
+    Viewer --> UC_PageRead
+    Viewer --> UC_Search
+    Viewer --> UC_SSE
+    Viewer --> UC_Rev
+
+    Editor --> UC_PageRead
+    Editor --> UC_Search
+    Editor --> UC_SSE
+    Editor --> UC_Rev
+    Editor --> UC_BlockEdit
+    Editor --> UC_Upload
+    Editor --> UC_PageTitle
+
+    Owner --> UC_PageCRUD
+    Owner --> UC_Share
+    Owner --> UC_Publish
+    Owner --> UC_BlockEdit
+    Owner --> UC_Upload
+
+    Admin --> UC_UserMgmt
+    Admin --> UC_AdminAll
+    Admin --> UC_Share
+    Admin --> UC_Publish

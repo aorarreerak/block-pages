@@ -1,0 +1,22 @@
+flowchart TD
+    subgraph AuthFlow["1. Registration, Activation & Login"]
+        A1["POST /api/auth/register\n(Validate 4-20 username, unique email, >=8 pwd)"] --> A2["Hash password (bcrypt 12)\nCreate User (GENERAL_USER, isActive=false)"]
+        A2 --> A3["Login Attempt -> 403 ACCOUNT_INACTIVE"]
+        A3 --> A4["Super Admin: PATCH /api/admin/users/:id/activate"]
+        A4 --> A5["POST /api/auth/login -> Issue JWT (Bearer)"]
+    end
+
+    subgraph SharePubFlow["2. Page Sharing & Public Access"]
+        P1["Owner/Admin creates Page\n(isPublished=false)"] --> P2["POST /api/pages/:id/permissions\n(Share as EDITOR or VIEWER)"]
+        P2 --> P3["PATCH /api/pages/:id\n(isPublished=true -> Generate publicSlug)"]
+        P3 --> P4["GET /api/public/pages/:slug\n(Read-Only, Zero Auth, Zero PII)"]
+        P4 --> P5["Unpublish (isPublished=false)\n-> Public URL returns 404"]
+    end
+
+    subgraph TrashFlow["3. Soft Delete & 7-Day Restore"]
+        T1["DELETE /api/blocks/:id (version)"] --> T2["Cascade Soft Delete Subtree\n(Set deletedAt, deletedById, deletedRootId)"]
+        T2 --> T3{"Within 7 Days?\n& Parent Active?"}
+        T3 -->|Yes| T4["POST /api/blocks/:id/restore\nRestore Original Position\n(Handle Sort Collision if Needed)"]
+        T3 -->|Expired > 7d| T5["410 RESTORE_WINDOW_EXPIRED"]
+        T3 -->|Parent Deleted| T6["409 PARENT_UNAVAILABLE"]
+    end

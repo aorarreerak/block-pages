@@ -1,0 +1,22 @@
+flowchart TD
+    subgraph AuthFlow["1. สมัครสมาชิก อนุมัติบัญชี และเข้าสู่ระบบ"]
+        A1["POST /api/auth/register\n(ตรวจ username 4-20, email ไม่ซ้ำ, password >= 8)"] --> A2["Hash รหัสผ่าน (bcrypt 12 rounds)\nสร้างบัญชี (GENERAL_USER, isActive=false)"]
+        A2 --> A3["ลอง Login -> ปฏิเสธ 403 ACCOUNT_INACTIVE"]
+        A3 --> A4["Super Admin อนุมัติ:\nPATCH /api/admin/users/:id/activate"]
+        A4 --> A5["POST /api/auth/login -> ออก JWT (Bearer)"]
+    end
+
+    subgraph SharePubFlow["2. การแชร์ Page และเผยแพร่ Public Page"]
+        P1["Owner/Admin สร้าง Page\n(isPublished=false)"] --> P2["POST /api/pages/:id/permissions\n(แชร์สิทธิ์ EDITOR หรือ VIEWER)"]
+        P2 --> P3["PATCH /api/pages/:id\n(isPublished=true -> สร้าง publicSlug)"]
+        P3 --> P4["GET /api/public/pages/:slug\n(อ่านอย่างเดียว ไม่ต้อง Login ไม่เปิดเผย PII)"]
+        P4 --> P5["ยกเลิก Publish (isPublished=false)\n-> ลิงก์เดิมคืนค่า 404"]
+    end
+
+    subgraph TrashFlow["3. การลบแบบ Soft Delete และกู้คืนภายใน 7 วัน"]
+        T1["DELETE /api/blocks/:id (ส่ง version)"] --> T2["Soft Delete ทั้ง Subtree\n(บันทึก deletedAt, deletedById, deletedRootId)"]
+        T2 --> T3{"ภายใน 7 วัน?\nและ Parent ยังอยู่?"}
+        T3 -->|ใช่| T4["POST /api/blocks/:id/restore\nคืนตำแหน่งเดิม\n(จัดการ Sort Collision อัตโนมัติหากซ้ำ)"]
+        T3 -->|เกิน 7 วัน| T5["410 RESTORE_WINDOW_EXPIRED"]
+        T3 -->|Parent ถูกลบอยู่| T6["409 PARENT_UNAVAILABLE"]
+    end

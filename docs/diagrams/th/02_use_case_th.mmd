@@ -1,0 +1,52 @@
+flowchart LR
+    Anon(["ผู้เยี่ยมชมทั่วไป\n(ยังไม่เข้าสู่ระบบ)"])
+    Viewer(["Viewer\n(ผู้อ่าน)"])
+    Editor(["Editor\n(ผู้ร่วมแก้ไข)"])
+    Owner(["Owner\n(เจ้าของ Page)"])
+    Admin(["Super Admin\n(ผู้ดูแลระบบ)"])
+
+    subgraph System["ระบบ Block Pages"]
+        UC_Reg["สมัครสมาชิกใหม่\n(รอ Super Admin อนุมัติ)"]
+        UC_Login["เข้าสู่ระบบและรับ JWT"]
+        UC_PubRead["เปิดอ่าน Public Page\n(/p/:slug อ่านอย่างเดียว)"]
+        UC_PageRead["ดูข้อมูล Page และ Nested Block Tree"]
+        UC_Search["ค้นหาข้อความตามสิทธิ์\n(Permission-Based Search)"]
+        UC_SSE["รับแจ้งเตือน Real-Time ผ่าน SSE"]
+        UC_Rev["ดูประวัติการแก้ไข Block\n(Revision History)"]
+        UC_BlockEdit["สร้าง / แก้ไข / เรียงลำดับ / ย้าย /\nลบแบบ Soft Delete / กู้คืน Block"]
+        UC_Upload["อัปโหลดรูปภาพ\n(JPG/PNG/WebP <= 5 MB)"]
+        UC_PageTitle["แก้ไขชื่อ Page"]
+        UC_PageCRUD["สร้างและลบ Page ของตนเอง"]
+        UC_Share["แชร์ Page และจัดการสิทธิ์\n(EDITOR / VIEWER)"]
+        UC_Publish["ตั้งค่า Publish / Unpublish"]
+        UC_UserMgmt["จัดการบัญชีผู้ใช้ทั้งหมด\n(List, Activate, Edit, Soft Delete)"]
+        UC_AdminAll["จัดการ Page ได้ทุกหน้าในระบบ"]
+    end
+
+    Anon --> UC_Reg
+    Anon --> UC_Login
+    Anon --> UC_PubRead
+
+    Viewer --> UC_PageRead
+    Viewer --> UC_Search
+    Viewer --> UC_SSE
+    Viewer --> UC_Rev
+
+    Editor --> UC_PageRead
+    Editor --> UC_Search
+    Editor --> UC_SSE
+    Editor --> UC_Rev
+    Editor --> UC_BlockEdit
+    Editor --> UC_Upload
+    Editor --> UC_PageTitle
+
+    Owner --> UC_PageCRUD
+    Owner --> UC_Share
+    Owner --> UC_Publish
+    Owner --> UC_BlockEdit
+    Owner --> UC_Upload
+
+    Admin --> UC_UserMgmt
+    Admin --> UC_AdminAll
+    Admin --> UC_Share
+    Admin --> UC_Publish

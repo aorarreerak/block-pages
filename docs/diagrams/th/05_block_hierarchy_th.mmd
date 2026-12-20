@@ -1,0 +1,27 @@
+flowchart TD
+    Page["ระดับบนสุดของ Page (Page Root)\n(parentId = null, toggleDepth = 0)"]
+    H1["HEADING Block\n(sortOrder = 1024)"]
+    T1["TOGGLE ชั้นที่ 1\n(sortOrder = 2048, toggleDepth = 1)"]
+    P1["POST Block\n(sortOrder = 3072)"]
+
+    Txt1["TEXT Block\n(parentId = T1, sortOrder = 1024)"]
+    T2["TOGGLE ชั้นที่ 2\n(parentId = T1, sortOrder = 2048, toggleDepth = 2)"]
+
+    Chk1["CHECKLIST Block\n(parentId = T2, sortOrder = 1024)"]
+    T3["TOGGLE ชั้นที่ 3\n(parentId = T2, sortOrder = 2048, toggleDepth = 3)"]
+
+    Img1["IMAGE Block\n(parentId = T3 — อนุญาตเพราะไม่ใช่ Toggle)"]
+    T4["TOGGLE ชั้นที่ 4\n(ไม่อนุญาต — 400 MAX_TOGGLE_DEPTH_EXCEEDED)"]
+
+    Page --> H1
+    Page --> T1
+    Page --> P1
+
+    T1 --> Txt1
+    T1 --> T2
+
+    T2 --> Chk1
+    T2 --> T3
+
+    T3 --> Img1
+    T3 -.->|ถูกป้องกันทั้ง Backend และ UI| T4

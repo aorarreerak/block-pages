@@ -1,0 +1,42 @@
+flowchart LR
+    subgraph Client["Client Layer (Browser)"]
+        SPA["React 19 + Vite + TypeScript + Tailwind CSS\n(i18next EN/TH, Route Code Splitting)"]
+    end
+
+    subgraph WebServer["Frontend Serving"]
+        Nginx["Nginx Container\n(SPA Fallback, Gzip, Security Headers)"]
+    end
+
+    subgraph Backend["Backend API (Modular Monolith — Node.js + Express 5 + TypeScript)"]
+        MW["Security & Cross-Cutting Middlewares\n(Helmet, CORS, Rate Limiter, JWT Auth, RBAC, PagePermission, Zod)"]
+        subgraph Modules["Domain Modules"]
+            M_Auth["Auth Module"]
+            M_Users["Admin Users Module"]
+            M_Pages["Pages & Sharing Module"]
+            M_Blocks["Block Engine\n(6 Types, Ordering, Move, Trash, Revisions)"]
+            M_Search["Permission-Based Search"]
+            M_Uploads["Image Upload\n(Multer 2.x + Magic Bytes)"]
+            M_SSE["Realtime SSE Hub\n(In-Memory Event Bus)"]
+        end
+        Swagger["Swagger / OpenAPI 3.0.3\n(/api/docs)"]
+    end
+
+    subgraph Data["Data & External Services"]
+        PG[("PostgreSQL 16 + Prisma ORM\n(6 Tables, JSONB, Advisory Locks, Recursive CTE)")]
+        Cloud["Cloudinary\n(Image Storage — Live Verification Pending)"]
+    end
+
+    SPA -->|HTTPS / Static Assets| Nginx
+    SPA -->|REST API + Bearer JWT| MW
+    SPA <-->|SSE Stream via fetch + Bearer JWT| MW
+    MW --> Modules
+    M_Auth --> PG
+    M_Users --> PG
+    M_Pages --> PG
+    M_Blocks --> PG
+    M_Search --> PG
+    M_Uploads --> PG
+    M_Uploads -->|upload_stream| Cloud
+    M_Blocks -.->|Post-Commit Events| M_SSE
+    M_Pages -.->|Revoke / Delete Events| M_SSE
+    M_Users -.->|Deactivate / Delete Events| M_SSE

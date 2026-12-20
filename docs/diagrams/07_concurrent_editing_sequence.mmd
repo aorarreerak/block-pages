@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    actor UserA as User A (Owner)
+    actor UserB as User B (Editor)
+    participant API as Express Backend
+    participant DB as PostgreSQL (blocks)
+
+    UserA->>API: GET /api/pages/:id
+    API-->>UserA: Block X (version = 1, text = "Initial")
+    UserB->>API: GET /api/pages/:id
+    API-->>UserB: Block X (version = 1, text = "Initial")
+
+    Note over UserB: User B types local draft<br/>"User B Unsaved Draft" (dirty = true)
+
+    UserA->>API: PATCH /api/blocks/X { data: "User A Edit", version: 1 }
+    API->>DB: UPDATE blocks SET data=..., version=version+1 WHERE id=X AND version=1
+    DB-->>API: 1 row updated (version = 2)
+    API->>DB: INSERT block_revisions (UPDATE, v2)
+    API-->>UserA: 200 OK (version = 2)
+    API--)UserB: SSE event: block:updated (version = 2)
+    Note over UserB: BlockItem preserves local draft<br/>because dirty = true (baseVersion stays 1)
+
+    UserB->>API: PATCH /api/blocks/X { data: "User B Unsaved Draft", version: 1 }
+    API->>DB: UPDATE blocks SET ... WHERE id=X AND version=1
+    DB-->>API: 0 rows updated (current version is 2)
+    API-->>UserB: 409 VERSION_CONFLICT { expectedVersion: 1, currentVersion: 2 }
+    Note over UserB: ConflictModal displays preserved draft<br/>+ Copy Draft JSON + Load Latest Version
